@@ -9,6 +9,7 @@ Solution de secours tant que l'accès à l'API Fantasy n'est pas validé par Yah
 
 import logging
 import re
+import time
 
 import requests
 from bs4 import BeautifulSoup
@@ -52,8 +53,32 @@ def fetch(path, league_id, timeout=30, session=None, season=None):
     return _fetch_url(url, timeout, session)
 
 
+RETRIES = 2              # nouvelles tentatives après une erreur passagère de Yahoo (5xx, 429, réseau)
+RETRY_DELAYS = (5, 15)   # secondes d'attente avant chaque nouvelle tentative
+
+
+def _get(url, timeout, session):
+    """GET avec nouvelles tentatives sur les erreurs passagères ; les autres réponses sont rendues telles quelles."""
+    for attempt in range(RETRIES + 1):
+        last = attempt == RETRIES
+        try:
+            resp = (session or requests).get(url, headers=HEADERS, timeout=timeout, allow_redirects=True)
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            if last:
+                raise
+            reason = type(exc).__name__
+        else:
+            if (resp.status_code < 500 and resp.status_code != 429) or last:
+                return resp
+            reason = f"code HTTP {resp.status_code}"
+        delay = RETRY_DELAYS[min(attempt, len(RETRY_DELAYS) - 1)]
+        log.warning("[Yahoo] %s : %s, nouvelle tentative dans %d s (%d/%d).", url, reason, delay, attempt + 1,
+                    RETRIES)
+        time.sleep(delay)
+
+
 def _fetch_url(url, timeout=30, session=None):
-    resp = (session or requests).get(url, headers=HEADERS, timeout=timeout, allow_redirects=True)
+    resp = _get(url, timeout, session)
     if "login.yahoo.com" in resp.url:
         raise PublicPageError(f"{url} demande une connexion : la ligue n'est pas (ou plus) publique.")
     if resp.status_code != 200:
