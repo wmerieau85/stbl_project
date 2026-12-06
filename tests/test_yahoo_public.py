@@ -274,3 +274,39 @@ def test_transactions_follow_pages(monkeypatch):
     rows = public.transactions("4205", "2026-27")
     assert calls == [0, 25]                                            # page 2 sans « Next 25 » : arrêt
     assert len(rows) == 4 + 12                                         # échange du 8/11 sur les deux pages : une fois
+
+
+class _Flaky:
+    """Session qui répond successivement les codes donnés (une exception = erreur réseau)."""
+
+    def __init__(self, codes):
+        self.codes, self.calls = list(codes), 0
+
+    def get(self, url, **kwargs):
+        self.calls += 1
+        code = self.codes.pop(0)
+        if isinstance(code, Exception):
+            raise code
+        return type("Response", (), {"status_code": code, "url": url, "text": "<html>ok</html>"})()
+
+
+def test_transient_yahoo_errors_are_retried(monkeypatch):
+    import requests
+
+    sleeps = []
+    monkeypatch.setattr(public.time, "sleep", sleeps.append)
+    session = _Flaky([500, requests.ConnectionError("reset"), 200])
+    assert public.fetch("14", "4205", session=session) == "<html>ok</html>"
+    assert session.calls == 3 and sleeps == list(public.RETRY_DELAYS)
+
+
+def test_persistent_or_definitive_yahoo_errors_are_not_hidden(monkeypatch):
+    monkeypatch.setattr(public.time, "sleep", lambda s: None)
+    session = _Flaky([502, 503, 500])
+    with pytest.raises(public.PublicPageError, match="code HTTP 500"):
+        public.fetch("14", "4205", session=session)
+    assert session.calls == 1 + public.RETRIES
+    session = _Flaky([404])
+    with pytest.raises(public.PublicPageError, match="code HTTP 404"):
+        public.fetch("14", "4205", session=session)
+    assert session.calls == 1                                     # erreur définitive : pas de nouvelle tentative
