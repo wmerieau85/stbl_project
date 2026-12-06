@@ -8,12 +8,18 @@
  *
  * Chaque lancement ajoute une ligne à l'onglet runs (statut « demandé ») ; le traitement GitHub la met
  * à jour : en cours, puis OK / erreur, durée, lien vers le log, dernières lignes en cas d'erreur.
+ * Après le lancement, le menu suit cette ligne (WAIT_SECONDS au plus : un script Apps Script est limité à
+ * 6 minutes) et affiche le résultat : message en bas à droite si OK, fenêtre en cas d'erreur.
  */
 
 var GITHUB = {owner: 'wmerieau85', repo: 'stbl_project', workflow: 'stbl-run.yml', ref: 'main'};
 var RUNS_TAB = 'runs';
 var RUNS_HEADER = ['Clé', 'Demandé le', 'Menu', 'Statut', 'Début', 'Fin', 'Durée (s)', 'Log', 'Détail'];
 var TOKEN_PROPERTY = 'GITHUB_TOKEN';
+var WAIT_SECONDS = 330;       // suivi du traitement après le lancement (limite Apps Script : 6 minutes)
+var POLL_SECONDS = 5;         // relecture de la ligne de l'onglet runs
+var PROGRESS_SECONDS = 30;    // message « en cours » toutes les 30 s
+var NO_WAIT = ['draft_watch'];  // traitements continus : pas de suivi
 
 // code (scripts/run.py) -> libellé du menu
 var LABELS = {
@@ -156,14 +162,52 @@ function launch_(code) {
     return;
   }
   if (result.code === 204) {
-    SpreadsheetApp.getActive().toast(label + ' : lancé. Résultat dans 1 à 3 minutes (onglet ' + RUNS_TAB + ').',
-                                     'STBL', 8);
+    if (NO_WAIT.indexOf(code) >= 0) {
+      SpreadsheetApp.getActive().toast(label + ' : lancé (suivi dans l\'onglet ' + RUNS_TAB + ').', 'STBL', 8);
+    } else {
+      SpreadsheetApp.getActive().toast(label + ' : lancé, je te préviens quand c\'est fini.', 'STBL', 8);
+      wait_(sheet, row, key, label);
+    }
   } else {
     var message = 'GitHub a refusé le lancement (' + result.code + ') : ' + (result.body.message || '');
     sheet.getRange(row, 4).setValue('refusé');
     sheet.getRange(row, 9).setValue(message);
     SpreadsheetApp.getUi().alert(message);
   }
+}
+
+// suit la ligne `row` de l'onglet runs jusqu'à OK / erreur (ou WAIT_SECONDS) et affiche le résultat
+function wait_(sheet, row, key, label) {
+  var start = Date.now();
+  var lastProgress = start;
+  while ((Date.now() - start) / 1000 < WAIT_SECONDS) {
+    Utilities.sleep(POLL_SECONDS * 1000);
+    SpreadsheetApp.flush();
+    var v = sheet.getRange(row, 1, 1, RUNS_HEADER.length).getValues()[0];
+    if (String(v[0]) !== key) {
+      return;                        // ligne déplacée (tri, suppression) : résultat dans l'onglet runs
+    }
+    var status = String(v[3]);
+    if (status.indexOf('OK') === 0) {
+      SpreadsheetApp.getActive().toast('✓ ' + label + ' : ' + status + (v[6] !== '' ? ' en ' + v[6] + ' s' : '') +
+                                       '.', 'STBL', 15);
+      return;
+    }
+    if (status === 'erreur' || status === 'arrêté') {
+      SpreadsheetApp.getUi().alert('STBL : ' + label, status.toUpperCase() + (v[6] !== '' ? ' après ' + v[6] + ' s' : '') +
+                                   (v[7] ? '\nLog : ' + v[7] : '') + (v[8] ? '\n\n' + v[8] : ''),
+                                   SpreadsheetApp.getUi().ButtonSet.OK);
+      return;
+    }
+    if ((Date.now() - lastProgress) / 1000 >= PROGRESS_SECONDS) {
+      lastProgress = Date.now();
+      var minutes = Math.round((Date.now() - start) / 60000);
+      SpreadsheetApp.getActive().toast(label + ' : ' + (status === 'demandé' ? 'en attente de GitHub' : status) +
+                                       ' (' + (minutes < 1 ? 'moins d\'1 min' : minutes + ' min') + ')…', 'STBL', 10);
+    }
+  }
+  SpreadsheetApp.getActive().toast(label + ' : toujours en cours, résultat dans l\'onglet ' + RUNS_TAB + '.',
+                                   'STBL', 15);
 }
 
 function stopWatch() {

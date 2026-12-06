@@ -243,7 +243,9 @@ erreur, durée, lien vers le log GitHub, dernières lignes en cas d'erreur ou d'
 Maintenance > Dernier lancement). Une source dont l'import échoue (page vide ou en erreur, retentée une fois
 après 5 s) garde ses données précédentes : « OK (avertissement) », la base est renvoyée sur Drive. Les échanges
 avec Drive sont retentés deux fois (après 5 puis 15 s) sur une erreur passagère de Google (429, 5xx, coupure).
-Résultat en 1 à 3 minutes ; un lancement à la fois (la veille de draft tourne à part).
+Résultat en 1 à 3 minutes ; un lancement à la fois (la veille de draft tourne à part). Après le lancement,
+le menu suit cette ligne (5 min 30 au plus, limite des scripts Google) : message « en cours » toutes les 30 s,
+« ✓ OK en N s » à la fin, fenêtre avec le détail et le lien du log en cas d'erreur (sauf le Watch, continu).
 
 La base `database.sqlite` et les CSV des sources sont dans le dossier Drive `stbl_data`
 (`Sheets | Settings | Drive folder ID`), partagé en Éditeur avec le compte de service : base
