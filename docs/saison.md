@@ -40,6 +40,25 @@ Limites : les tentatives de tirs réelles (FGA, FTA) ne sont pas publiées par Y
 estimées ; l'alignement jour par jour (plus de joueurs que de postes certains soirs) sera traité
 par le module rotation.
 
+### Ce soir (en haut de season_reco)
+
+Le bloc « Ce soir » est toujours au même endroit : **ligne 6 de l'onglet season_reco**, sur une hauteur fixe
+de 22 lignes (le reste de l'onglet ne bouge donc pas d'un jour à l'autre). Il porte sur les matchs du jour à
+New York (lancé le matin à Paris : les matchs de la nuit à venir). Pour chacun de mes joueurs qui joue :
+
+- match (adversaire, domicile ou extérieur, heure de Paris) et défense adverse (ses 3 plus gros écarts) ;
+- stats projetées du match : phase st par match, ajustées par la défense adverse (onglet dvp, au même lieu,
+  écart à la moyenne de la ligue tempéré par le nombre de matchs observés : n / (n + 12)) ; joueur
+  multi-postes : moyenne de ses postes ;
+- valeur du match = valeur/match st (comme le bloc Mon effectif) + effet de l'adversaire (mêmes z-scores) ;
+- seuil = valeur du match lt que le plafond de matchs fait gagner ailleurs si je garde ce match (ou perdre si
+  je le joue) : d'abord parmi les joueurs à la limite des plafonds G / F / C / Util, positions comprises ;
+  0 si le plafond n'est pas limitant ;
+- verdict : **Jouer** si la valeur du match dépasse le seuil, sinon **Garder le match**.
+
+Une dernière ligne liste les joueurs sans match et les blessés, et signale s'il y a plus de joueurs à faire
+jouer que de places de titulaire.
+
 ### Défense contre chaque poste (dvp)
 
 Saison > Projections écrit aussi l'onglet `dvp` : ce que chaque équipe concède par match aux joueurs de

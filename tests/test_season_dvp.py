@@ -120,9 +120,9 @@ def test_update_writes_both_tabs(monkeypatch):
     monkeypatch.setattr("scripts.sheets.write_tab", lambda book, tab, rows: written.__setitem__(tab, rows))
     monkeypatch.setattr(dvp, "_read_tab", lambda book, tab: [])
     http = _Http({"20261015": ["1"]}, {"1": _summary(home_players=NOP, away_players=GSW)})
-    count = dvp.update(None, {}, {"active_season": "2026-27"}, http=http, today=date(2026, 10, 16))
-    assert count == 1 and set(written) == {"dvp", "dvp_games"}
+    games = dvp.update(None, {}, {"active_season": "2026-27"}, http=http, today=date(2026, 10, 16))
+    assert len(games) == 6 and set(written) == {"dvp", "dvp_games"}
     assert len(written["dvp_games"]) == 1 + 6
     monkeypatch.setattr(dvp, "fetch", lambda *a: ([], 0))
     written.clear()
-    assert dvp.update(None, {}, {"active_season": "2026-27"}) == 0 and written == {}
+    assert dvp.update(None, {}, {"active_season": "2026-27"}) == [] and written == {}

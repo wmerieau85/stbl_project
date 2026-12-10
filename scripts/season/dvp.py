@@ -173,33 +173,64 @@ def parse_stored(values):
     return out
 
 
-def _line(totals, games):
-    values = [round(totals[key] / games, 2) for _, key in COLUMNS]
-    fgp = round(100 * totals["fgm"] / totals["fga"], 1) if totals["fga"] else ""
-    ftp = round(100 * totals["ftm"] / totals["fta"], 1) if totals["fta"] else ""
-    return [games] + values + [fgp, ftp]
+def defense_table(games):
+    """{(poste, équipe ou AVERAGE, lieu Tous / Dom / Ext): (matchs, {stat: total})} depuis dvp_games."""
+    totals = defaultdict(lambda: dict.fromkeys(STATS, 0.0))
+    played = defaultdict(set)
+    for row in games:
+        event, team, venue, pos = row[0], row[2], row[4], row[5]
+        for key in ((pos, team, venue), (pos, team, ALL), (pos, AVERAGE, venue), (pos, AVERAGE, ALL)):
+            played[key].add((event, team))
+            for name, value in zip(STATS, row[6:]):
+                totals[key][name] += value
+    return {key: (len(played[key]), totals[key]) for key in played}
+
+
+def per_game(entry):
+    """(matchs, totaux) -> concédé par match : 7 stats de comptage + fgp / ftp en %."""
+    games, totals = entry
+    out = {key: totals[key] / games for _, key in COLUMNS}
+    out["fgp"] = 100 * totals["fgm"] / totals["fga"] if totals["fga"] else None
+    out["ftp"] = 100 * totals["ftm"] / totals["fta"] if totals["fta"] else None
+    return out
+
+
+def _line(entry):
+    games, values = entry[0], per_game(entry)
+    return ([games] + [round(values[key], 2) for _, key in COLUMNS]
+            + ["" if values[k] is None else round(values[k], 1) for k in ("fgp", "ftp")])
 
 
 def rows(games, today=None):
     """Onglet dvp : par poste, moyenne de la ligue puis chaque équipe ; saison, à domicile, à l'extérieur."""
     stamp = (today or date.today()).isoformat()
-    totals = defaultdict(lambda: dict.fromkeys(STATS, 0.0))
-    played = defaultdict(set)
-    for row in games:
-        event, team, venue, pos = row[0], row[2], row[4], row[5]
-        stats = dict(zip(STATS, row[6:]))
-        for key in ((pos, team, venue), (pos, team, ALL), (pos, AVERAGE, venue), (pos, AVERAGE, ALL)):
-            played[key].add((event, team))
-            for name, value in stats.items():
-                totals[key][name] += value
+    table = defense_table(games)
     out = [HEADER]
     teams = sorted({row[2] for row in games})
     for pos in POSITIONS:
         for team in [AVERAGE] + teams:
             for venue in (ALL, HOME, AWAY):
-                key = (pos, team, venue)
-                if played.get(key):
-                    out.append([pos, team, venue] + _line(totals[key], len(played[key])) + [stamp])
+                entry = table.get((pos, team, venue))
+                if entry:
+                    out.append([pos, team, venue] + _line(entry) + [stamp])
+    return out
+
+
+def fixtures(day, http=None):
+    """Matchs NBA d'un jour (date américaine) : [{"home", "away", "start" (UTC ISO)}] ; None si ESPN échoue."""
+    if http is None:
+        from scripts.http_client import HttpClient
+        http = HttpClient(pause_seconds=0.2)
+    board = _json(http, SCOREBOARD_URL.format(day=day.strftime("%Y%m%d")))
+    if board is None:
+        return None
+    out = []
+    for event in board.get("events") or []:
+        teams = {}
+        for c in ((event.get("competitions") or [{}])[0].get("competitors") or []):
+            teams[c.get("homeAway")] = team_code((c.get("team") or {}).get("abbreviation"))
+        if teams.get("home") and teams.get("away"):
+            out.append({"home": teams["home"], "away": teams["away"], "start": event.get("date", "")})
     return out
 
 
@@ -213,7 +244,7 @@ def _read_tab(book, tab):
 
 
 def update(book, league, settings, http=None, today=None):
-    """Complète dvp_games et réécrit dvp ; renvoie le nombre de matchs connus (0 : onglets inchangés)."""
+    """Complète dvp_games et réécrit dvp ; renvoie les lignes de dvp_games ([] : onglets inchangés)."""
     from scripts.sheets import write_tab
 
     gs = league.get("google_sheets") or {}
@@ -223,11 +254,11 @@ def update(book, league, settings, http=None, today=None):
     games, added = fetch(stored, settings["active_season"], today, http)
     if not games:
         log.warning("[DvP] Aucun match lu sur ESPN : onglets %s / %s inchangés.", tab, games_tab)
-        return 0
+        return []
     if added or not stored:
         write_tab(book, games_tab, [GAMES_HEADER] + games)
     write_tab(book, tab, rows(games, today))
     count = len({r[0] for r in games})
     log.info("[DvP] Onglet %s mis à jour : %d matchs (%d nouveaux), postes %s.", tab, count, added,
              " / ".join(POSITIONS))
-    return count
+    return games
