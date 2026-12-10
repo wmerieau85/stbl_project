@@ -46,6 +46,19 @@ Saison > Projections écrit aussi l'onglet `dvp` : pour chaque poste (PG, SG, SF
 concédées par match par chaque équipe aux joueurs de ce poste depuis le début de la saison (FantasyPros
 « NBA Defense vs. Position » : PTS, REB, AST, 3PM, STL, BLK, TO, FG%, FT%), avec une ligne « Moyenne ligue »
 par poste. Lecture facultative : si FantasyPros ne répond pas, un avertissement et l'onglet reste inchangé.
+
+FantasyPros ne sert le tableau complet (30 équipes) qu'à un visiteur connecté (compte gratuit suffisant) :
+en anonyme, 5 équipes seulement. Secrets GitHub (Settings > Secrets and variables > Actions), essayés
+dans cet ordre :
+
+| Secret | Contenu |
+|---|---|
+| `FANTASYPROS_USER` + `FANTASYPROS_PASSWORD` | e-mail et mot de passe du compte : connexion par le formulaire |
+| `FANTASYPROS_COOKIE` | secours : en-tête `Cookie` complet copié du navigateur connecté (F12 > Réseau > requête `defense-vs-position.php` > en-têtes de requête > `cookie`) ; à recopier quand il expire |
+
+Un poste lu avec moins de 30 équipes est écarté, et l'onglet n'est réécrit que si les 5 postes sont
+complets. Sinon, Saison > Projections se termine en « OK (avertissement) » avec la raison dans runs
+(connexion refusée, cookie expiré...).
 Ces données serviront au conseil « Ce soir » (faire jouer ou garder le match selon l'adversaire).
 
 ### Simulation de mouvements (moves_reco)

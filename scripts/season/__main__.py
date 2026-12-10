@@ -193,10 +193,14 @@ def main(argv=None):
         write_tab(book, tab, season_rows)
         try:     # défense contre chaque poste (FantasyPros) : facultatif, jamais bloquant
             from scripts.season import dvp
-            dvp.update(book, league, settings)
+            dvp_ok = dvp.update(book, league, settings) > 0
         except Exception as exc:
             log.warning("[DvP] Onglet dvp non mis à jour (%s).", exc)
+            dvp_ok = False
     print(report.console(result))
+    if book is not None and not dvp_ok:     # projections écrites ; l'avertissement remonte dans runs
+        from scripts.cloud import WARNING_RC
+        return WARNING_RC
     return 0
 
 

@@ -48,3 +48,19 @@ class HttpClient:
                 log.warning("Erreur réseau sur %s (tentative %d) : %s", safe_url(url), attempt, safe_url(str(exc)))
         log.error("Échec définitif : %s", safe_url(url))
         return None
+
+    def post_text(self, url, data, headers=None):
+        """Envoie un formulaire ; HTML de la réponse (redirections suivies), ou None en cas d'échec.
+
+        Une seule tentative : un formulaire de connexion ne se renvoie pas en boucle."""
+        self._wait_politely()
+        try:
+            response = self._session.post(url, data=data, timeout=self.timeout, headers=headers)
+            self._last_request = time.monotonic()
+            if response.status_code == 200:
+                return response.text
+            log.warning("HTTP %s sur %s (formulaire)", response.status_code, safe_url(url))
+        except Exception as exc:
+            self._last_request = time.monotonic()
+            log.warning("Erreur réseau sur %s (formulaire) : %s", safe_url(url), safe_url(str(exc)))
+        return None
