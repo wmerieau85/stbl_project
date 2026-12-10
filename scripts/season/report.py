@@ -20,7 +20,8 @@ def _my_index(result):
     return None
 
 
-def season_rows(result, league):
+def season_rows(result, league, tonight=None):
+    """Onglet season_reco ; `tonight` (bloc « Ce soir », hauteur fixe) est placé ligne 6, sous l'en-tête."""
     teams, cats, proj = result["teams"], result["categories"], result["projection"]
     labels = [CATEGORY_LABELS.get(c, c) for c in cats]
     order = sorted(range(len(teams)), key=lambda i: -proj["expected"][i])
@@ -38,6 +39,8 @@ def season_rows(result, league):
             ["Ce n'est pas", "une optimisation de l'alignement quotidien ni des ajouts / retraits de joueurs "
                              "(modules rotation et waivers, à venir)"],
             []]
+    if tonight:
+        rows += tonight
 
     rows.append(["Classement projeté"])
     rows.append(["Rang", "Manager", "Équipe Yahoo", "Pts projetés", "Chances 1er", "Chances top 3",

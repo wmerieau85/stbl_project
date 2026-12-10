@@ -8,7 +8,7 @@
                                                 # recherche d'échanges gagnant-gagnant sans joueur saisi
 
 Avec le classeur, update écrit aussi les onglets dvp et dvp_games (défense contre chaque poste, feuilles de
-match ESPN : voir dvp.py).
+match ESPN : voir dvp.py) et le bloc « Ce soir » en haut de season_reco (voir tonight.py).
 
 Données : pages publiques de la ligue Yahoo (effectifs, compteur de matchs par poste, classement),
 calendrier NBA, projections lt (reste de la saison) et st (forme récente, 15 prochains jours).
@@ -179,7 +179,16 @@ def main(argv=None):
         return _moves(result, settings, league, book)
     if args.command == "simulate":
         return _simulate(result, settings, league, book)
-    season_rows = report.season_rows(result, league)
+    games_dvp, tonight_rows = [], None
+    if book is not None:
+        try:     # défense contre chaque poste (ESPN) : facultatif, jamais bloquant
+            from scripts.season import dvp
+            games_dvp = dvp.update(book, league, settings)
+        except Exception as exc:
+            log.warning("[DvP] Onglet dvp non mis à jour (%s).", exc)
+        from scripts.season import tonight
+        tonight_rows = tonight.block(result, games_dvp, league)
+    season_rows = report.season_rows(result, league, tonight_rows)
     roster_rows = report.roster_rows(result)
     os.makedirs(EXPORTS_DIR, exist_ok=True)
     for name, rows in (("season_reco", season_rows), ("season_reco_rosters", roster_rows)):
@@ -192,14 +201,8 @@ def main(argv=None):
         if tab == "season_reco":
             rename_tab(book, "season", tab)     # ancien nom de l'onglet : renommé, pas dupliqué
         write_tab(book, tab, season_rows)
-        try:     # défense contre chaque poste (ESPN) : facultatif, jamais bloquant
-            from scripts.season import dvp
-            dvp_ok = dvp.update(book, league, settings) > 0
-        except Exception as exc:
-            log.warning("[DvP] Onglet dvp non mis à jour (%s).", exc)
-            dvp_ok = False
     print(report.console(result))
-    if book is not None and not dvp_ok:     # projections écrites ; l'avertissement remonte dans runs
+    if book is not None and not games_dvp:     # projections écrites ; l'avertissement remonte dans runs
         from scripts.cloud import WARNING_RC
         return WARNING_RC
     return 0
