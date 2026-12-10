@@ -1,238 +1,233 @@
-"""Défense contre chaque poste (FantasyPros « NBA Defense vs. Position ») : onglet dvp.
+"""Défense contre chaque poste (DvP), calculée depuis les feuilles de match ESPN : onglets dvp et dvp_games.
 
-Pour chaque poste (PG, SG, SF, PF, C), statistiques concédées par match par chaque équipe aux joueurs de ce
-poste, depuis le début de la saison : PTS, REB, AST, 3PM, STL, BLK, TO, FG%, FT%. Une ligne « Moyenne ligue »
-par poste sert de référence (un écart à la moyenne = match plus ou moins favorable).
+Pour chaque match terminé de la saison régulière, les stats de chaque joueur (poste ESPN G / F / C) sont
+additionnées par poste et portées au débit de l'équipe adverse : « ce que l'équipe X a concédé aux G ce
+soir-là ». Ces agrégats sont gardés dans l'onglet dvp_games (une ligne par match, équipe qui défend et
+poste), ce qui évite de tout relire : chaque lancement ne télécharge que les nouveaux matchs.
 
-La page ne publie pas de tableau HTML : les données sont dans le JSON `window.FP.reportConfig`
-(table.rows : une ligne par équipe). Une adresse par poste :
-    https://www.fantasypros.com/nba/defense-vs-position.php?position=SG&year=2026
+L'onglet dvp en tire, par poste et par équipe, les stats concédées par match (PTS, REB, AST, 3PM, STL, BLK,
+TO ; FG% et FT% = total réussis / total tentés) : saison entière, puis l'équipe à domicile et à l'extérieur,
+avec une ligne « Moyenne ligue » par poste comme référence.
 
-Le tableau complet (30 équipes) n'est servi qu'à un visiteur connecté (un compte gratuit suffit) ; en
-anonyme, FantasyPros n'en donne que 5. Accès, dans l'ordre, selon les secrets GitHub (variables
-d'environnement) présents :
-    FANTASYPROS_USER + FANTASYPROS_PASSWORD : connexion par le formulaire de FantasyPros ;
-    FANTASYPROS_COOKIE : en-tête Cookie copié du navigateur connecté (secours si la connexion échoue).
-Un poste lu avec moins de 30 équipes est écarté ; il faut les 5 postes pour réécrire l'onglet.
+Sources (sans clé, joignables depuis GitHub Actions) :
+    https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=AAAAMMJJ   (matchs du jour)
+    https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=ID          (feuille de match)
 """
 
 import json
 import logging
-import os
-import re
-from datetime import date
-from html.parser import HTMLParser
-from urllib.parse import urljoin
+from collections import defaultdict
+from datetime import date, timedelta
+
+from scripts.season.schedule import team_code
 
 log = logging.getLogger("stbl.season.dvp")
 
-URL = "https://www.fantasypros.com/nba/defense-vs-position.php?position={position}&year={year}"
-POSITIONS = ("PG", "SG", "SF", "PF", "C")
-# clé FantasyPros -> (clé interne, libellé de l'onglet)
-FIELDS = (("points", "pts", "PTS"), ("rebounds", "reb", "REB"), ("assists", "ast", "AST"),
-          ("three_points_made", "fg3m", "3PM"), ("steals", "stl", "STL"), ("blocks", "blk", "BLK"),
-          ("turnovers", "tov", "TO"), ("field_goals_perc", "fgp", "FG%"), ("free_throw_perc", "ftp", "FT%"))
-HEADER = ["Poste", "Équipe", "Nom"] + [label for _, _, label in FIELDS] + ["Lu le"]
-MARKER = "window.FP.reportConfig ="
+SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={day}"
+SUMMARY_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event={event}"
+POSITIONS = ("G", "F", "C")
+REGULAR_SEASON = 2
+STATS = ("pts", "reb", "ast", "fg3m", "stl", "blk", "tov", "fgm", "fga", "ftm", "fta")
+# libellé ESPN -> stats internes (« 14-21 » = réussis-tentés)
+ESPN_LABELS = {"PTS": ("pts",), "REB": ("reb",), "AST": ("ast",), "STL": ("stl",), "BLK": ("blk",),
+               "TO": ("tov",), "FG": ("fgm", "fga"), "3PT": ("fg3m", None), "FT": ("ftm", "fta")}
+GAMES_HEADER = ["Match", "Date", "Équipe", "Adversaire", "Lieu", "Poste"] + list(STATS)
+HOME, AWAY, ALL = "Dom", "Ext", "Tous"
+COLUMNS = (("PTS", "pts"), ("REB", "reb"), ("AST", "ast"), ("3PM", "fg3m"), ("STL", "stl"), ("BLK", "blk"),
+           ("TO", "tov"))
+HEADER = ["Poste", "Équipe", "Lieu", "Matchs"] + [label for label, _ in COLUMNS] + ["FG%", "FT%", "Lu le"]
 AVERAGE = "Moyenne ligue"
-MIN_TEAMS = 30
-LOGIN_URL = "https://secure.fantasypros.com/accounts/login/"
-ENV_USER, ENV_PASSWORD, ENV_COOKIE = "FANTASYPROS_USER", "FANTASYPROS_PASSWORD", "FANTASYPROS_COOKIE"
+RECHECK_DAYS = 2          # derniers jours déjà lus, relus (matchs encore en cours au lancement précédent)
 
 
-class DvpError(RuntimeError):
-    pass
+def season_start(season):
+    """Premier jour examiné : 15 octobre de la première année (la présaison est écartée par ESPN)."""
+    return date(int(str(season)[:4]), 10, 15)
 
 
-def season_year(season):
-    """« 2026-27 » -> 2026 (année du filtre de la page)."""
-    return int(str(season)[:4])
+def position(code):
+    """Poste ESPN (G, PG, SG, F, SF, PF, C, G-F...) -> G / F / C, ou None."""
+    code = (code or "").strip().upper()
+    if code[:1] in ("G", "F", "C"):
+        return code[:1]
+    return {"PG": "G", "SG": "G", "SF": "F", "PF": "F"}.get(code[:2])
 
 
-def parse(html):
-    """HTML d'une page -> [{team, name, pts, reb, ast, fg3m, stl, blk, tov, fgp, ftp}] (FG% / FT% en %)."""
-    start = (html or "").find(MARKER)
-    if start < 0:
-        raise DvpError("données absentes de la page (window.FP.reportConfig introuvable)")
+def _number(text):
     try:
-        config, _ = json.JSONDecoder().raw_decode(html[start + len(MARKER):].lstrip())
-    except ValueError as exc:
-        raise DvpError(f"JSON illisible ({exc})") from exc
+        return float(text)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def scoreboard_events(data):
+    """Scoreboard ESPN -> ids des matchs terminés de saison régulière."""
     out = []
-    for row in (config.get("table") or {}).get("rows") or []:
-        team = row.get("team") or {}
-        entry = {"team": str(team.get("id") or row.get("id") or "").upper(), "name": team.get("name", "")}
-        for key, name, _ in FIELDS:
-            value = row.get(key)
-            entry[name] = float(value) if isinstance(value, (int, float)) else None
-        if entry["team"]:
-            out.append(entry)
-    if not out:
-        raise DvpError("tableau vide")
+    for event in (data or {}).get("events") or []:
+        season_type = ((event.get("season") or {}).get("type"))
+        completed = (((event.get("status") or {}).get("type") or {}).get("completed"))
+        if completed and season_type in (None, REGULAR_SEASON):
+            out.append(str(event["id"]))
     return out
 
 
-def logged_in(html):
-    """True / False selon FP.navigationSettings.isLoggedIn ; None si l'indication est absente."""
-    match = re.search(r'"isLoggedIn"\s*:\s*(true|false)', html or "")
-    return None if match is None else match.group(1) == "true"
-
-
-class _LoginForm(HTMLParser):
-    """Formulaire contenant un champ mot de passe : adresse d'envoi, champs cachés, noms des champs."""
-
-    def __init__(self):
-        super().__init__()
-        self.forms, self._current = [], None
-
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if tag == "form":
-            self._current = {"action": attrs.get("action") or "", "hidden": {}, "user": None, "password": None}
-            self.forms.append(self._current)
-        elif tag == "input" and self._current is not None and attrs.get("name"):
-            kind, name = (attrs.get("type") or "text").lower(), attrs["name"]
-            if kind == "hidden":
-                self._current["hidden"][name] = attrs.get("value") or ""
-            elif kind == "password" and self._current["password"] is None:
-                self._current["password"] = name
-            elif kind in ("text", "email") and self._current["user"] is None:
-                self._current["user"] = name
-
-    def handle_endtag(self, tag):
-        if tag == "form":
-            self._current = None
-
-
-def login_form(html, url=LOGIN_URL):
-    """{action, hidden, user, password} du formulaire de connexion, ou None."""
-    parser = _LoginForm()
-    parser.feed(html or "")
-    for form in parser.forms:
-        if form["password"] and form["user"]:
-            return dict(form, action=urljoin(url, form["action"]))
-    return None
-
-
-def login(http, user, password):
-    """Connexion par le formulaire (la session de http garde le cookie) ; True si elle semble acceptée."""
-    page = http.get_text(LOGIN_URL)
-    form = login_form(page)
-    if form is None:
-        log.warning("[DvP] Formulaire de connexion FantasyPros introuvable.")
-        return False
-    data = dict(form["hidden"], **{form["user"]: user, form["password"]: password})
-    answer = http.post_text(form["action"], data, headers={"Referer": LOGIN_URL})
-    if answer is None:
-        return False
-    state = logged_in(answer)
-    if state is not None:
-        return state
-    return login_form(answer) is None      # formulaire renvoyé = identifiants refusés
-
-
-def cookie_header(value):
-    """Secret FANTASYPROS_COOKIE -> en-tête Cookie (« Cookie: » éventuel retiré), ou None si invalide."""
-    value = (value or "").strip()
-    if value.lower().startswith("cookie:"):
-        value = value[len("cookie:"):].strip()
-    return value if "=" in value else None
-
-
-def _accesses(credentials):
-    """[(nom, en-têtes, identifiants de connexion)] à essayer dans l'ordre."""
+def game_rows(event, day, data):
+    """Feuille de match ESPN -> lignes de dvp_games (équipe qui défend, poste, stats concédées)."""
+    venues = {}
+    for team in ((data.get("header") or {}).get("competitions") or [{}])[0].get("competitors") or []:
+        venues[team_code((team.get("team") or {}).get("abbreviation"))] = team.get("homeAway")
+    blocks = (data.get("boxscore") or {}).get("players") or []
+    teams = [team_code((b.get("team") or {}).get("abbreviation")) for b in blocks]
+    if len(blocks) != 2 or set(teams) != set(venues):
+        raise ValueError("feuille de match incomplète")
     out = []
-    user, password = credentials.get(ENV_USER), credentials.get(ENV_PASSWORD)
-    if user and password:
-        out.append(("identifiants", None, (user, password)))
-    if credentials.get(ENV_COOKIE):
-        header = cookie_header(credentials[ENV_COOKIE])
-        if header:
-            out.append(("cookie", {"Cookie": header}, None))
-        else:
-            log.warning("[DvP] %s : collez l'en-tête Cookie complet (nom=valeur; nom=valeur...).", ENV_COOKIE)
-    if not out:
-        log.warning("[DvP] Aucun accès FantasyPros configuré (secrets %s / %s ou %s) : en anonyme, "
-                    "seules 5 équipes sont servies.", ENV_USER, ENV_PASSWORD, ENV_COOKIE)
-        out.append(("anonyme", None, None))
+    for i, block in enumerate(blocks):
+        defense = teams[1 - i]
+        totals = {p: dict.fromkeys(STATS, 0.0) for p in POSITIONS}
+        for table in block.get("statistics") or []:
+            labels = table.get("labels") or table.get("names") or []
+            for athlete in table.get("athletes") or []:
+                pos = position(((athlete.get("athlete") or {}).get("position") or {}).get("abbreviation"))
+                stats = athlete.get("stats") or []
+                if pos is None or athlete.get("didNotPlay") or len(stats) != len(labels):
+                    continue
+                for label, value in zip(labels, stats):
+                    keys = ESPN_LABELS.get(label)
+                    if not keys:
+                        continue
+                    parts = str(value).split("-") if len(keys) == 2 else [value]
+                    for key, part in zip(keys, parts):
+                        if key:
+                            totals[pos][key] += _number(part)
+        venue = HOME if venues[defense] == "home" else AWAY
+        for pos in POSITIONS:
+            out.append([event, day, defense, teams[i], venue, pos] + [totals[pos][s] for s in STATS])
     return out
 
 
-def _read(http, position, season, headers):
-    """Lignes d'un poste, ou None (page indisponible, illisible ou incomplète : signalé)."""
-    url = URL.format(position=position, year=season_year(season))
-    html = http.get_text(url, headers=headers) if headers else http.get_text(url)
-    if html is None:
-        log.warning("[DvP] %s : page indisponible.", position)
+def _json(http, url):
+    text = http.get_text(url)
+    if text is None:
         return None
     try:
-        teams = parse(html)
-    except DvpError as exc:
-        log.warning("[DvP] %s : %s.", position, exc)
+        return json.loads(text)
+    except ValueError:
+        log.warning("[DvP] Réponse ESPN illisible : %s", url)
         return None
-    if len(teams) < MIN_TEAMS:
-        state = {True: "connecté", False: "non connecté", None: "connexion inconnue"}[logged_in(html)]
-        log.warning("[DvP] %s : %d équipes seulement (%s) : poste écarté.", position, len(teams), state)
-        return None
-    return teams
 
 
-def fetch(season, http=None, positions=POSITIONS, credentials=None):
-    """{poste: lignes} lus avec le premier accès qui donne le tableau complet ; postes en échec omis."""
+def days_to_read(stored, start, today):
+    """Jours à (re)lire : ceux sans match connu, plus les RECHECK_DAYS derniers jours déjà lus."""
+    known = sorted({row[1] for row in stored})
+    recent = set(known[-RECHECK_DAYS:])
+    out, day = [], start
+    while day <= today:
+        iso = day.isoformat()
+        if iso not in known or iso in recent:
+            out.append(iso)
+        day += timedelta(days=1)
+    return out
+
+
+def fetch(stored, season, today, http=None):
+    """Lignes de dvp_games complétées par les matchs terminés pas encore lus ; (lignes, nouveaux matchs)."""
     if http is None:
         from scripts.http_client import HttpClient
-        http = HttpClient()
-    if credentials is None:
-        credentials = {k: os.environ.get(k, "") for k in (ENV_USER, ENV_PASSWORD, ENV_COOKIE)}
-    for name, headers, account in _accesses(credentials):
-        if account and not login(http, *account):
-            log.warning("[DvP] Connexion FantasyPros refusée (identifiants, captcha ou formulaire changé).")
+        http = HttpClient(pause_seconds=0.2)
+    rows = [list(r) for r in stored]
+    seen = {r[0] for r in rows}
+    added = failed = 0
+    for iso in days_to_read(rows, season_start(season), today):
+        board = _json(http, SCOREBOARD_URL.format(day=iso.replace("-", "")))
+        if board is None:
+            failed += 1
             continue
-        first = _read(http, positions[0], season, headers)
-        if first is None:
-            if name == "cookie":
-                log.warning("[DvP] Cookie FantasyPros expiré ou invalide : recopiez-le depuis le navigateur "
-                            "(secret %s).", ENV_COOKIE)
-            continue
-        log.info("[DvP] Accès FantasyPros : %s.", name)
-        data = {positions[0]: first}
-        for position in positions[1:]:
-            teams = _read(http, position, season, headers)
-            if teams is not None:
-                data[position] = teams
-        return data
-    return {}
+        for event in scoreboard_events(board):
+            if event in seen:
+                continue
+            summary = _json(http, SUMMARY_URL.format(event=event))
+            try:
+                if summary is None:
+                    raise ValueError("feuille de match indisponible")
+                rows += game_rows(event, iso, summary)
+            except (ValueError, KeyError, IndexError) as exc:
+                log.warning("[DvP] Match %s du %s : %s.", event, iso, exc)
+                failed += 1
+                continue
+            seen.add(event)
+            added += 1
+    if failed:
+        log.warning("[DvP] %d lecture(s) ESPN en échec : reprises au prochain lancement.", failed)
+    rows.sort(key=lambda r: (r[1], r[0], r[2], POSITIONS.index(r[5])))
+    return rows, added
 
 
-def rows(data, today=None):
-    """Lignes de l'onglet dvp : par poste, la moyenne de la ligue puis les équipes (ordre alphabétique)."""
-    stamp = (today or date.today()).isoformat()
-    out = [HEADER]
-    for position in POSITIONS:
-        teams = data.get(position)
-        if not teams:
+def parse_stored(values):
+    """Contenu de l'onglet dvp_games -> lignes (en-tête et lignes illisibles écartées)."""
+    out = []
+    for row in values or []:
+        if len(row) < len(GAMES_HEADER) or row[0] in ("", GAMES_HEADER[0]) or row[5] not in POSITIONS:
             continue
-        avg = []
-        for _, name, _ in FIELDS:
-            values = [t[name] for t in teams if t[name] is not None]
-            avg.append(round(sum(values) / len(values), 2) if values else "")
-        out.append([position, "", AVERAGE] + avg + [stamp])
-        for t in sorted(teams, key=lambda x: x["team"]):
-            out.append([position, t["team"], t["name"]] + ["" if t[n] is None else t[n] for _, n, _ in FIELDS]
-                       + [stamp])
+        out.append([str(row[0]), str(row[1]), row[2], row[3], row[4], row[5]]
+                   + [_number(str(v).replace(",", ".")) for v in row[6:len(GAMES_HEADER)]])
     return out
 
 
-def update(book, league, settings, http=None):
-    """Lit les 5 postes et écrit l'onglet dvp ; renvoie le nombre de postes écrits (0 : onglet inchangé)."""
-    data = fetch(settings["active_season"], http)
-    if len(data) < len(POSITIONS):     # un onglet partiel fausserait les comparaisons : on garde l'ancien
-        missing = [p for p in POSITIONS if p not in data]
-        log.warning("[DvP] Postes non lus : %s : onglet dvp inchangé.", ", ".join(missing))
-        return 0
+def _line(totals, games):
+    values = [round(totals[key] / games, 2) for _, key in COLUMNS]
+    fgp = round(100 * totals["fgm"] / totals["fga"], 1) if totals["fga"] else ""
+    ftp = round(100 * totals["ftm"] / totals["fta"], 1) if totals["fta"] else ""
+    return [games] + values + [fgp, ftp]
+
+
+def rows(games, today=None):
+    """Onglet dvp : par poste, moyenne de la ligue puis chaque équipe ; saison, à domicile, à l'extérieur."""
+    stamp = (today or date.today()).isoformat()
+    totals = defaultdict(lambda: dict.fromkeys(STATS, 0.0))
+    played = defaultdict(set)
+    for row in games:
+        event, team, venue, pos = row[0], row[2], row[4], row[5]
+        stats = dict(zip(STATS, row[6:]))
+        for key in ((pos, team, venue), (pos, team, ALL), (pos, AVERAGE, venue), (pos, AVERAGE, ALL)):
+            played[key].add((event, team))
+            for name, value in stats.items():
+                totals[key][name] += value
+    out = [HEADER]
+    teams = sorted({row[2] for row in games})
+    for pos in POSITIONS:
+        for team in [AVERAGE] + teams:
+            for venue in (ALL, HOME, AWAY):
+                key = (pos, team, venue)
+                if played.get(key):
+                    out.append([pos, team, venue] + _line(totals[key], len(played[key])) + [stamp])
+    return out
+
+
+def _read_tab(book, tab):
+    import gspread
+
+    try:
+        return book.worksheet(tab).get_all_values()
+    except gspread.WorksheetNotFound:
+        return []
+
+
+def update(book, league, settings, http=None, today=None):
+    """Complète dvp_games et réécrit dvp ; renvoie le nombre de matchs connus (0 : onglets inchangés)."""
     from scripts.sheets import write_tab
-    tab = (league.get("google_sheets") or {}).get("dvp_tab") or "dvp"
-    write_tab(book, tab, rows(data))
-    log.info("[DvP] Onglet %s mis à jour : %d postes x %d équipes.", tab, len(data),
-             max(len(v) for v in data.values()))
-    return len(data)
+
+    gs = league.get("google_sheets") or {}
+    tab, games_tab = gs.get("dvp_tab") or "dvp", gs.get("dvp_games_tab") or "dvp_games"
+    today = today or date.today()
+    stored = parse_stored(_read_tab(book, games_tab))
+    games, added = fetch(stored, settings["active_season"], today, http)
+    if not games:
+        log.warning("[DvP] Aucun match lu sur ESPN : onglets %s / %s inchangés.", tab, games_tab)
+        return 0
+    if added or not stored:
+        write_tab(book, games_tab, [GAMES_HEADER] + games)
+    write_tab(book, tab, rows(games, today))
+    count = len({r[0] for r in games})
+    log.info("[DvP] Onglet %s mis à jour : %d matchs (%d nouveaux), postes %s.", tab, count, added,
+             " / ".join(POSITIONS))
+    return count

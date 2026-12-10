@@ -7,7 +7,8 @@
                                                 # onglet moves_reco (+ CSV) ; Moves | Compare = auto :
                                                 # recherche d'échanges gagnant-gagnant sans joueur saisi
 
-Avec le classeur, update écrit aussi l'onglet dvp (défense contre chaque poste, FantasyPros : voir dvp.py).
+Avec le classeur, update écrit aussi les onglets dvp et dvp_games (défense contre chaque poste, feuilles de
+match ESPN : voir dvp.py).
 
 Données : pages publiques de la ligue Yahoo (effectifs, compteur de matchs par poste, classement),
 calendrier NBA, projections lt (reste de la saison) et st (forme récente, 15 prochains jours).
@@ -191,7 +192,7 @@ def main(argv=None):
         if tab == "season_reco":
             rename_tab(book, "season", tab)     # ancien nom de l'onglet : renommé, pas dupliqué
         write_tab(book, tab, season_rows)
-        try:     # défense contre chaque poste (FantasyPros) : facultatif, jamais bloquant
+        try:     # défense contre chaque poste (ESPN) : facultatif, jamais bloquant
             from scripts.season import dvp
             dvp_ok = dvp.update(book, league, settings) > 0
         except Exception as exc:
