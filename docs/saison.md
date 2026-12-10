@@ -40,6 +40,14 @@ Limites : les tentatives de tirs réelles (FGA, FTA) ne sont pas publiées par Y
 estimées ; l'alignement jour par jour (plus de joueurs que de postes certains soirs) sera traité
 par le module rotation.
 
+### Défense contre chaque poste (dvp)
+
+Saison > Projections écrit aussi l'onglet `dvp` : pour chaque poste (PG, SG, SF, PF, C), les stats
+concédées par match par chaque équipe aux joueurs de ce poste depuis le début de la saison (FantasyPros
+« NBA Defense vs. Position » : PTS, REB, AST, 3PM, STL, BLK, TO, FG%, FT%), avec une ligne « Moyenne ligue »
+par poste. Lecture facultative : si FantasyPros ne répond pas, un avertissement et l'onglet reste inchangé.
+Ces données serviront au conseil « Ce soir » (faire jouer ou garder le match selon l'adversaire).
+
 ### Simulation de mouvements (moves_reco)
 
 `python -m scripts.season moves` (menu Saison > Optim Moves ; option `--no-sheet` : console +
