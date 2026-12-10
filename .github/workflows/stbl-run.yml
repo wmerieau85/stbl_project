@@ -78,7 +78,4 @@ jobs:
           TZ: Europe/Paris
           STBL_COMMAND: ${{ inputs.command || 'history_snapshot' }}
           STBL_KEY: ${{ inputs.key }}
-          FANTASYPROS_USER: ${{ secrets.FANTASYPROS_USER }}
-          FANTASYPROS_PASSWORD: ${{ secrets.FANTASYPROS_PASSWORD }}
-          FANTASYPROS_COOKIE: ${{ secrets.FANTASYPROS_COOKIE }}
         run: python -m scripts.run "$STBL_COMMAND" --key "$STBL_KEY"

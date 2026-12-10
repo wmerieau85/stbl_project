@@ -42,24 +42,21 @@ par le module rotation.
 
 ### Défense contre chaque poste (dvp)
 
-Saison > Projections écrit aussi l'onglet `dvp` : pour chaque poste (PG, SG, SF, PF, C), les stats
-concédées par match par chaque équipe aux joueurs de ce poste depuis le début de la saison (FantasyPros
-« NBA Defense vs. Position » : PTS, REB, AST, 3PM, STL, BLK, TO, FG%, FT%), avec une ligne « Moyenne ligue »
-par poste. Lecture facultative : si FantasyPros ne répond pas, un avertissement et l'onglet reste inchangé.
+Saison > Projections écrit aussi l'onglet `dvp` : ce que chaque équipe concède par match aux joueurs de
+chaque poste (G, F, C), calculé depuis les feuilles de match ESPN (sans clé ni compte) :
 
-FantasyPros ne sert le tableau complet (30 équipes) qu'à un visiteur connecté (compte gratuit suffisant) :
-en anonyme, 5 équipes seulement. Secrets GitHub (Settings > Secrets and variables > Actions), essayés
-dans cet ordre :
+- par poste, une ligne « Moyenne ligue » puis chaque équipe, chacune sur 3 lignes : `Tous` (saison
+  entière), `Dom` (l'équipe qui défend joue à domicile) et `Ext` (à l'extérieur), avec le nombre de matchs ;
+- PTS, REB, AST, 3PM, STL, BLK, TO par match ; FG% et FT% = total réussis / total tentés par les joueurs
+  du poste face à cette équipe ;
+- le poste d'un joueur est celui d'ESPN (G, F ou C) ; un joueur sans minute est ignoré.
 
-| Secret | Contenu |
-|---|---|
-| `FANTASYPROS_USER` + `FANTASYPROS_PASSWORD` | e-mail et mot de passe du compte : connexion par le formulaire |
-| `FANTASYPROS_COOKIE` | secours : en-tête `Cookie` complet copié du navigateur connecté (F12 > Réseau > requête `defense-vs-position.php` > en-têtes de requête > `cookie`) ; à recopier quand il expire |
-
-Un poste lu avec moins de 30 équipes est écarté, et l'onglet n'est réécrit que si les 5 postes sont
-complets. Sinon, Saison > Projections se termine en « OK (avertissement) » avec la raison dans runs
-(connexion refusée, cookie expiré...).
-Ces données serviront au conseil « Ce soir » (faire jouer ou garder le match selon l'adversaire).
+L'onglet `dvp_games` garde les agrégats par match (une ligne par match, équipe qui défend et poste) :
+chaque lancement ne télécharge que les nouveaux matchs (le premier rattrape toute la saison, 1 à 3 min).
+Les 2 derniers jours lus sont relus (matchs encore en cours au lancement précédent) ; une lecture ESPN en
+échec est reprise au lancement suivant. Pour tout reconstruire, supprimer l'onglet `dvp_games`.
+Lecture facultative : si ESPN ne répond pas, Projections se termine en « OK (avertissement) » et les
+onglets restent inchangés. Ces données serviront au conseil « Ce soir ».
 
 ### Simulation de mouvements (moves_reco)
 
