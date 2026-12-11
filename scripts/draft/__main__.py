@@ -137,7 +137,8 @@ class Session:
         sheet_rows = report.build_rows(reco, state, self.league)
         self._write_csv(sheet_rows)
         if not self.args.no_sheet and not self.offline:
-            write_tab(self.book(), (self.gs.get("reco_tab") or "draft_reco"), sheet_rows)
+            write_tab(self.book(), (self.gs.get("reco_tab") or "draft_reco"), sheet_rows, style=True,
+                      highlight=self.league.get("draft", {}).get("my_team"))
         print(report.console_summary(reco, state))
         return reco
 

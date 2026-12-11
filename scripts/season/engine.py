@@ -259,6 +259,27 @@ def _assign(team, units):
     return games, used
 
 
+def roto_scorer(opponents, categories, weights):
+    """Fonction totaux -> mes points roto espérés face aux adversaires (même calcul que roto_points, pour ma
+    seule ligne) : mesure commune de l'optimiseur et du bloc « Ce soir »."""
+    opponent_values = np.array([category_values(other.final, categories) for other in opponents])
+    signs = np.array([-1.0 if cat in LOWER_IS_BETTER else 1.0 for cat in categories])
+    weights = np.asarray(weights, dtype=float)
+
+    def score(totals):
+        mine = category_values(totals, categories)
+        sigmas = UNCERTAINTY * np.vstack([opponent_values, mine]).std(axis=0)
+        differences = (mine - opponent_values) * signs
+        beats = np.where(differences > 0, 1.0, np.where(differences < 0, 0.0, 0.5))
+        spread = sigmas > 1e-12
+        if spread.any():
+            scaled = differences[:, spread] / (sigmas[spread] * math.sqrt(2.0))
+            beats[:, spread] = 0.5 * (1.0 + _erf(scaled))
+        return float(np.sum(weights * (1.0 + beats.sum(axis=0))))
+
+    return score
+
+
 def optimize_team(team, opponents, categories, weights):
     """Affecte les matchs ST / LT de mon équipe pour maximiser mes points roto espérés face aux adversaires.
 
@@ -271,21 +292,7 @@ def optimize_team(team, opponents, categories, weights):
     if not categories or not opponents:
         return
 
-    opponent_values = np.array([category_values(other.final, categories) for other in opponents])
-    signs = np.array([-1.0 if cat in LOWER_IS_BETTER else 1.0 for cat in categories])
-    weights = np.asarray(weights, dtype=float)
-
-    def score(totals):
-        """Mes points roto espérés (même calcul que roto_points, pour ma seule ligne)."""
-        mine = category_values(totals, categories)
-        sigmas = UNCERTAINTY * np.vstack([opponent_values, mine]).std(axis=0)
-        differences = (mine - opponent_values) * signs
-        beats = np.where(differences > 0, 1.0, np.where(differences < 0, 0.0, 0.5))
-        spread = sigmas > 1e-12
-        if spread.any():
-            scaled = differences[:, spread] / (sigmas[spread] * math.sqrt(2.0))
-            beats[:, spread] = 0.5 * (1.0 + _erf(scaled))
-        return float(np.sum(weights * (1.0 + beats.sum(axis=0))))
+    score = roto_scorer(opponents, categories, weights)
 
     units = [(p, period) for p in team.players for period, (expected_attr, _, _) in enumerate(_PERIODS)
              if getattr(p, expected_attr) > 1e-9]

@@ -200,7 +200,7 @@ def main(argv=None):
         tab = season_reco_tab(league)
         if tab == "season_reco":
             rename_tab(book, "season", tab)     # ancien nom de l'onglet : renommé, pas dupliqué
-        write_tab(book, tab, season_rows)
+        write_tab(book, tab, season_rows, style=True, highlight=league["draft"].get("my_team"))
     print(report.console(result))
     if book is not None and not games_dvp:     # projections écrites ; l'avertissement remonte dans runs
         from scripts.cloud import WARNING_RC
@@ -228,7 +228,7 @@ def _moves(result, settings, league, book):
                         "(ligne %d) ; réduisez Optim | Moves | Max results.", len(rows), moves.SIM_ROW - 1,
                         moves.SIM_ROW)
         write_rows(book, league.get("google_sheets", {}).get("moves_reco_tab") or "moves_reco", rows,
-                   1, moves.SIM_ROW - 1)
+                   1, moves.SIM_ROW - 1, style=True, highlight=league["draft"].get("my_team"))
     print(moves.console(out))
     return 0
 
@@ -281,7 +281,8 @@ def _analysis(settings, league, book):
     path = os.path.join(EXPORTS_DIR, f"season_analysis_{season}.csv")
     with open(path, "w", encoding="utf-8-sig", newline="") as fh:
         csv.writer(fh, delimiter=";").writerows(rows)
-    write_tab(book, gs.get("season_analysis_tab") or "season_analysis", rows)
+    write_tab(book, gs.get("season_analysis_tab") or "season_analysis", rows, style=True,
+              highlight=league["draft"].get("my_team"))
     s = result["summary"]
     for m in sorted(result["managers"], key=lambda x: -s[x]["real"]):
         v = s[m]
@@ -329,7 +330,8 @@ def _simulate(result, settings, league, book):
         csv.writer(fh, delimiter=";").writerows(rows)
     if book is not None:
         from scripts.sheets import write_rows
-        write_rows(book, league.get("google_sheets", {}).get("moves_reco_tab") or "moves_reco", rows, moves.SIM_ROW)
+        write_rows(book, league.get("google_sheets", {}).get("moves_reco_tab") or "moves_reco", rows, moves.SIM_ROW,
+                   style=True, highlight=league["draft"].get("my_team"))
     print(moves.simulation_console(out))
     return 0
 

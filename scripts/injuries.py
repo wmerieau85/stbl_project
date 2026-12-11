@@ -295,7 +295,7 @@ def load(league, settings=None, book=None, today=None, write=True, timeout=30):
         if book is not None and write:
             from scripts.sheets import write_tab
 
-            write_tab(book, tab, to_rows(injuries))
+            write_tab(book, tab, to_rows(injuries), style=True)
     out = availability(injuries, today, canonical_map(injuries))
     unavailable = [i for i in injuries if name_key(i.player) in out]
     log.info("[Blessures] %d joueurs listés, %d indisponibles après le %s (%d marqués « season » ; une date de "

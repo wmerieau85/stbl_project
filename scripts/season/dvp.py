@@ -256,8 +256,8 @@ def update(book, league, settings, http=None, today=None):
         log.warning("[DvP] Aucun match lu sur ESPN : onglets %s / %s inchangés.", tab, games_tab)
         return []
     if added or not stored:
-        write_tab(book, games_tab, [GAMES_HEADER] + games)
-    write_tab(book, tab, rows(games, today))
+        write_tab(book, games_tab, [GAMES_HEADER] + games, style=True)
+    write_tab(book, tab, rows(games, today), style=True)
     count = len({r[0] for r in games})
     log.info("[DvP] Onglet %s mis à jour : %d matchs (%d nouveaux), postes %s.", tab, count, added,
              " / ".join(POSITIONS))

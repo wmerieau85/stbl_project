@@ -116,8 +116,9 @@ def read_range(spreadsheet, tab, cell_range):
     return spreadsheet.worksheet(tab).get(cell_range)
 
 
-def write_tab(spreadsheet, tab, rows):
-    """Remplace tout le contenu d'un onglet (créé s'il n'existe pas)."""
+def write_tab(spreadsheet, tab, rows, style=False, highlight=None):
+    """Remplace tout le contenu d'un onglet (créé s'il n'existe pas) ; style : mise en forme des blocs
+    (sheet_format : titres, en-têtes, pourcentages ; anciens formats effacés), highlight : mes lignes."""
     import gspread
 
     width = max((len(r) for r in rows), default=1)
@@ -130,6 +131,9 @@ def write_tab(spreadsheet, tab, rows):
         ws.resize(rows=max(ws.row_count, len(rows)), cols=max(ws.col_count, width))
     ws.clear()
     ws.update(values=[[_cell(v) for v in r] for r in rows], range_name="A1", value_input_option="RAW")
+    if style:
+        from scripts import sheet_format
+        sheet_format.apply(ws, rows, 1, max(ws.col_count, width), highlight)
     log.info("[Sheets] Onglet '%s' mis à jour (%d lignes).", tab, len(rows))
 
 
@@ -170,7 +174,7 @@ def write_block(spreadsheet, tab, rows, first_col="A", last_col=None):
     return ws
 
 
-def write_rows(spreadsheet, tab, rows, first_row=1, last_row=None):
+def write_rows(spreadsheet, tab, rows, first_row=1, last_row=None, style=False, highlight=None):
     """Écrit `rows` à partir de la ligne first_row en vidant d'abord les lignes first_row à last_row
     (None = jusqu'en bas) sur toute la largeur : le reste de l'onglet n'est pas touché (onglet créé s'il
     n'existe pas). Les lignes au-delà de last_row sont tronquées."""
@@ -193,6 +197,11 @@ def write_rows(spreadsheet, tab, rows, first_row=1, last_row=None):
         ws.batch_clear([f"{rowcol_to_a1(first_row, 1)}:{rowcol_to_a1(end, max(ws.col_count, width))}"])
     if rows:
         ws.update(values=rows, range_name=rowcol_to_a1(first_row, 1), value_input_option="RAW")
+    if style:      # zone écrite seulement (jusqu'à last_row) : le reste de l'onglet garde ses formats
+        from scripts import sheet_format
+        span = (last_row - first_row + 1) if last_row is not None else max(len(rows), end - first_row + 1)
+        sheet_format.apply(ws, list(rows) + [[] for _ in range(max(0, span - len(rows)))], first_row,
+                           max(ws.col_count, width), highlight)
     log.info("[Sheets] Onglet '%s', lignes %d à %s mises à jour (%d lignes).", tab, first_row,
              last_row if last_row is not None else "la fin", len(rows))
     return ws

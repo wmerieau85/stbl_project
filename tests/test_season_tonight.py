@@ -36,24 +36,44 @@ def _team(players, caps):
                           np.zeros(len(STATS)), {}, None)
 
 
-def test_threshold_uses_the_game_the_cap_gives_or_takes_elsewhere():
+def _score(totals):
+    """Mesure simple pour les tests : points marqués."""
+    return float(totals[I["pts"]])
+
+
+def test_alternatives_follow_the_cap():
     starter = _player("Titulaire", "G", st=(1, 1), lt=(0, 0))
-    margin = _player("Limite", "G", st=(0, 0), lt=(5, 1), value=0.3)
-    bench = _player("Banc", "G", st=(1, 0), lt=(0, 0), value_st=-1.0)
+    margin = _player("Limite", "G", st=(0, 0), lt=(5, 1))
+    bench = _player("Banc", "G", st=(1, 0), lt=(0, 0))
     team = _team([starter, margin, bench], {"G": 2, "F": 0, "C": 0, "UTIL": 0})
-    assert tonight.threshold(team, starter) == (0.3, "Limite : 1 match lt récupéré")
-    assert tonight.threshold(team, bench) == (0.3, "Limite : 1 match lt perdu")
+    assert tonight.alternatives(team, starter) == (True, [(margin, 1.0)])
+    plays, others = tonight.alternatives(team, bench)
+    assert not plays and others == [(margin, -1.0)]
     team.caps["G"] = 5
-    assert tonight.threshold(team, bench) == (0.0, "plafond libre")
+    assert tonight.alternatives(team, bench) == (False, [])
 
 
-def test_threshold_follows_position_swaps():
+def test_alternatives_follow_position_swaps():
     big = _player("Pivot", "F,C", st=(1, 1), lt=(0, 0))
-    wing = _player("Ailier", "F", st=(0, 0), lt=(1, 1), value=2.0)
-    guard = _player("Arrière", "G,F", st=(0, 0), lt=(4, 0), value=0.5)
-    # Pivot en F, Ailier en C impossible : libérer le match du pivot ne peut servir qu'à un F ou à l'arrière (G,F)
+    wing = _player("Ailier", "F", st=(0, 0), lt=(1, 1))
+    guard = _player("Arrière", "G", st=(0, 0), lt=(4, 0))
     team = _team([big, wing, guard], {"G": 0, "F": 2, "C": 0, "UTIL": 0})
-    assert tonight.threshold(team, big) == (0.5, "Arrière : 1 match lt récupéré")
+    assert tonight.alternatives(team, big) == (True, [])         # l'arrière (G) ne peut pas reprendre un match F
+
+
+def test_gains_compare_playing_with_keeping_in_roto_points():
+    starter = _player("Titulaire", "G", st=(1, 1), lt=(0, 0))
+    margin = _player("Limite", "G", st=(0, 0), lt=(5, 1))
+    margin.per_game_lt = _line(pts=25)                             # meilleur que le match de ce soir (20)
+    team = _team([starter, margin], {"G": 2, "F": 0, "C": 0, "UTIL": 0})
+    team.remaining = starter.per_game_st + margin.per_game_lt
+    gain, gain0, label = tonight.gains(team, starter, starter.per_game_st, _line(pts=27), _score)
+    assert gain0 == pytest.approx(-5) and gain == pytest.approx(2)
+    assert label == "Limite : 1 match lt récupéré si je garde"
+    bench = _player("Banc", "G", st=(1, 0), lt=(0, 0))
+    team.players.append(bench)
+    gain, gain0, label = tonight.gains(team, bench, bench.per_game_st, _line(pts=30), _score)
+    assert gain0 == pytest.approx(-5) and gain == pytest.approx(5) and label == "Limite : 1 match lt perdu si je joue"
 
 
 def _games(team, venue, pos, n, **stats):
@@ -107,7 +127,7 @@ def test_rows_fixed_height_verdicts_and_absents():
     games = _games("CHI", "Ext", "G", 12, **EASY) + _games("BOS", "Ext", "G", 12, **BASE)
     fixtures = [{"home": "ORL", "away": "CHI", "start": "2026-12-11T00:00Z"},
                 {"home": "CHA", "away": "NYK", "start": "2026-12-11T00:00Z"}]
-    out = tonight.rows(team, games, fixtures, None, {"categories": {}}, date(2026, 12, 10))
+    out = tonight.rows(team, games, fixtures, None, {"categories": {}}, date(2026, 12, 10), _score)
     assert len(out) == tonight.BLOCK_ROWS and out[-1] == []
     assert out[1] == tonight.HEADER
     suggs, hart = out[2], out[3]
@@ -115,13 +135,13 @@ def test_rows_fixed_height_verdicts_and_absents():
     assert suggs[tonight.HEADER.index("Verdict")] == "Jouer"
     assert suggs[tonight.HEADER.index("PTS")] > 20                       # Chicago concède plus aux G
     assert hart[2] == "@ CHA" and hart[4] == "DvP indisponible" and hart[-1] == "Garder le match"
-    assert hart[tonight.HEADER.index("Seuil (plafond)")] == 0.24
+    assert hart[tonight.HEADER.index("Match en jeu (plafond)")] == "Josh Hart : 1 match lt perdu si je joue"
     assert out[4][0] == "Sans match : Ty Jerome ; blessés : Chet Holmgren"
 
 
 def test_rows_without_schedule_keep_the_height():
     team = _team([], {})
-    out = tonight.rows(team, [], None, None, {}, date(2026, 12, 10))
+    out = tonight.rows(team, [], None, None, {}, date(2026, 12, 10), _score)
     assert len(out) == tonight.BLOCK_ROWS and "indisponible" in out[1][0]
     assert len(tonight.placeholder("x")) == tonight.BLOCK_ROWS
 
