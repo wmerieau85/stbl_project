@@ -40,6 +40,14 @@ Limites : les tentatives de tirs réelles (FGA, FTA) ne sont pas publiées par Y
 estimées ; l'alignement jour par jour (plus de joueurs que de postes certains soirs) sera traité
 par le module rotation.
 
+### Mise en forme des onglets
+
+season_reco, season_analysis, moves_reco, dvp, dvp_games, draft_reco, injuries et l'onglet de précision sont
+mis en forme à chaque écriture (`scripts/sheet_format.py`) : titre de bloc en gras sur fond bleu (avec son
+explication en italique), en-têtes de tableau en gras sur fond gris, libellés en gras, pourcentages au
+format 0,0 %, mes lignes (mon équipe) en jaune, verdicts colorés. Les anciens formats de la zone écrite sont
+effacés d'abord : une cellule ne garde plus le format d'un contenu qui était là avant.
+
 ### Ce soir (en haut de season_reco)
 
 Le bloc « Ce soir » est toujours au même endroit : **ligne 6 de l'onglet season_reco**, sur une hauteur fixe
@@ -50,11 +58,14 @@ New York (lancé le matin à Paris : les matchs de la nuit à venir). Pour chacu
 - stats projetées du match : phase st par match, ajustées par la défense adverse (onglet dvp, au même lieu,
   écart à la moyenne de la ligue tempéré par le nombre de matchs observés : n / (n + 12)) ; joueur
   multi-postes : moyenne de ses postes ;
-- valeur du match = valeur/match st (comme le bloc Mon effectif) + effet de l'adversaire (mêmes z-scores) ;
-- seuil = valeur du match lt que le plafond de matchs fait gagner ailleurs si je garde ce match (ou perdre si
-  je le joue) : d'abord parmi les joueurs à la limite des plafonds G / F / C / Util, positions comprises ;
-  0 si le plafond n'est pas limitant ;
-- verdict : **Jouer** si la valeur du match dépasse le seuil, sinon **Garder le match**.
+- valeur du match = valeur/match st (comme le bloc Mon effectif) + effet de l'adversaire (mêmes z-scores),
+  à titre indicatif ;
+- **gain du match (points roto)** = mes points roto espérés en jouant ce match moins en le gardant, avec la
+  même mesure que l'optimiseur : les plafonds G / F / C / Util étant limités, garder ce match permet à un
+  autre joueur coupé par le plafond d'en jouer un de plus plus tard (colonne « Match en jeu ») ; si
+  l'optimiseur ne faisait pas jouer ce joueur, le jouer coûte un match à un autre. Le « gain sans
+  adversaire » redonne le choix de l'optimiseur ; la défense adverse ne fait que déplacer la limite ;
+- verdict : **Jouer** si le gain est positif (vert), sinon **Garder le match** (orange).
 
 Une dernière ligne liste les joueurs sans match et les blessés, et signale s'il y a plus de joueurs à faire
 jouer que de places de titulaire.

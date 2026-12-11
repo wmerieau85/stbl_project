@@ -117,7 +117,7 @@ def test_parse_stored_reads_back_sheet_values():
 
 def test_update_writes_both_tabs(monkeypatch):
     written = {}
-    monkeypatch.setattr("scripts.sheets.write_tab", lambda book, tab, rows: written.__setitem__(tab, rows))
+    monkeypatch.setattr("scripts.sheets.write_tab", lambda book, tab, rows, **kw: written.__setitem__(tab, rows))
     monkeypatch.setattr(dvp, "_read_tab", lambda book, tab: [])
     http = _Http({"20261015": ["1"]}, {"1": _summary(home_players=NOP, away_players=GSW)})
     games = dvp.update(None, {}, {"active_season": "2026-27"}, http=http, today=date(2026, 10, 16))

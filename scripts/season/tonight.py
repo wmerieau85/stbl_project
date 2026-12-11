@@ -6,11 +6,13 @@ Pour chaque joueur de mon effectif qui a un match ce soir (date de New York) :
   de matchs observés (poids n / (n + SHRINK_GAMES)) ; joueur multi-postes : moyenne de ses postes ;
 - valeur du match = valeur/match st (somme des z-scores AVG, comme le bloc Mon effectif) + effet de
   l'adversaire (mêmes z-scores, recalculés avec et sans ajustement) ;
-- seuil = valeur du match que le plafond de matchs fait gagner ou perdre ailleurs : les plafonds G / F /
-  C / Util étant limités, jouer ce soir consomme un match qu'un autre joueur aurait joué plus tard.
-  On cherche d'abord parmi les joueurs à la limite des plafonds (une partie seulement de leurs matchs lt
-  affectés), puis parmi les autres ; si le plafond n'est pas limitant, le seuil est 0 ;
-- verdict : Jouer si la valeur du match dépasse le seuil, sinon Garder le match.
+- gain du match (points roto) = mes points roto espérés en jouant ce match (stats ajustées) moins en le
+  gardant, avec la même mesure que l'optimiseur (engine.roto_scorer) : les plafonds G / F / C / Util étant
+  limités, garder ce match permet à un autre joueur coupé par le plafond d'en jouer un de plus plus tard
+  (ou, si l'optimiseur ne le faisait pas jouer, le jouer en coûte un à un autre joueur) ; on retient la
+  meilleure option possible (changements de poste compris). Le gain sans adversaire redonne le choix de
+  l'optimiseur ; la défense adverse ne fait que déplacer la limite ;
+- verdict : Jouer si le gain est positif, sinon Garder le match.
 
 Le bloc a une hauteur fixe (BLOCK_ROWS lignes) en haut de l'onglet, pour être toujours au même endroit.
 """
@@ -18,6 +20,8 @@ Le bloc a une hauteur fixe (BLOCK_ROWS lignes) en haut de l'onglet, pour être t
 import logging
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
+
+import numpy as np
 
 from scripts.draft.pool import STATS
 from scripts.season import dvp
@@ -34,8 +38,9 @@ LABELS = {"pts": "PTS", "reb": "REB", "ast": "AST", "fg3m": "3PM", "stl": "STL",
           "fgp": "FG%", "ftp": "FT%"}
 HEADER = (["Joueur", "Postes", "Match", "Heure (Paris)", "Défense adverse"]
           + [LABELS[c] for c in COUNTING] + ["FG%", "FT%"]
-          + ["Valeur/match (st)", "Effet adversaire", "Valeur du match", "Seuil (plafond)", "Match en jeu",
-             "Écart", "Verdict"])
+          + ["Valeur/match (st)", "Effet adversaire", "Valeur du match", "Match en jeu (plafond)",
+             "Gain sans adversaire (pts roto)", "Gain du match (pts roto)", "Verdict"])
+GAIN_TOLERANCE = 1e-6
 _I = {s: i for i, s in enumerate(STATS)}
 
 
@@ -111,36 +116,61 @@ def _feasible(team, demand):
     return sum(flow.flow(source, ("unit", pid, period)) for pid, period in demand) >= total - 1e-6
 
 
-def threshold(team, player):
-    """(seuil, libellé) : valeur du match lt gagné ailleurs si `player` ne joue pas ce soir, ou perdu s'il
-    joue ; (0, plafond non limitant) si aucun autre match n'est en jeu."""
+def alternatives(team, player):
+    """Ce que le plafond change ailleurs selon que `player` joue ce soir ou non.
+
+    Retourne (joue, [(autre joueur, signe)]) : joue = l'optimiseur lui donne ce match ; chaque autre joueur
+    peut récupérer (+1, si je garde ce match) ou perdre (-1, si je le joue) un match lt sans dépasser les
+    plafonds G / F / C / Util (changements de poste compris). Liste vide : le plafond n'est pas limitant.
+    """
     demand = {}
     for p in team.players:
         demand[(id(p), 0)] = p.games_st_used
         demand[(id(p), 1)] = p.games_lt_used
-    key = (id(player), 0)
     plays = player.games_st_used >= 0.5
     base = dict(demand)
-    base[key] = max(0.0, base[key] + (-1.0 if plays else 1.0))
+    base[(id(player), 0)] = max(0.0, base[(id(player), 0)] + (-1.0 if plays else 1.0))
     if not plays and _feasible(team, base):
-        return 0.0, "plafond libre"
-    lt = [p for p in team.players if p.found and p.games_lt_expected > 1e-9]
-    margin = [p for p in lt if 1e-6 < p.games_lt_used < p.games_lt_expected - 1e-6]
-    if plays:      # match libéré : le meilleur match lt coupé par le plafond qui peut le reprendre
-        groups = (sorted(margin, key=lambda p: -p.value),
-                  sorted((p for p in lt if p.games_lt_used < p.games_lt_expected - 1e-6), key=lambda p: -p.value))
-        sign, verb = 1.0, "récupéré"
-    else:          # match ajouté : le moins bon match lt affecté qui peut lui laisser la place
-        groups = (sorted(margin, key=lambda p: p.value),
-                  sorted((p for p in lt if p.games_lt_used > 1e-6), key=lambda p: p.value))
-        sign, verb = -1.0, "perdu"
-    for group in groups:
-        for other in group:
-            trial = dict(base)
-            trial[(id(other), 1)] = max(0.0, trial[(id(other), 1)] + sign)
-            if _feasible(team, trial):
-                return other.value, f"{other.display or other.name} : 1 match lt {verb}"
-    return 0.0, "plafond non limitant"
+        return plays, []
+    sign = 1.0 if plays else -1.0
+    out = []
+    for other in team.players:
+        if not other.found or other.games_lt_expected <= 1e-9:
+            continue
+        if (plays and other.games_lt_used >= other.games_lt_expected - 1e-6) or \
+                (not plays and other.games_lt_used <= 1e-6):
+            continue
+        trial = dict(base)
+        trial[(id(other), 1)] = max(0.0, trial[(id(other), 1)] + sign)
+        if _feasible(team, trial):
+            out.append((other, sign))
+    return plays, out
+
+
+def gains(team, player, base_game, game, score):
+    """(gain avec l'adversaire, gain sans, libellé du match en jeu) en points roto : jouer ce soir contre
+    garder le match, le plafond donnant ou reprenant le meilleur match lt possible ailleurs."""
+    totals = team.actual + team.remaining
+    plays, others = alternatives(team, player)
+    if plays:       # garder le match : il sort des totaux, le meilleur joueur coupé le reprend
+        kept = totals - base_game
+        keep, label = score(kept), "plafond non limitant"
+        for other, _ in others:
+            value = score(kept + other.per_game_lt)
+            if value > keep:
+                keep, label = value, f"{other.display or other.name} : 1 match lt récupéré si je garde"
+        return score(kept + game) - keep, score(kept + base_game) - keep, label
+    now = score(totals)
+    if not others:  # plafond libre : le match s'ajoute
+        return score(totals + game) - now, score(totals + base_game) - now, "plafond libre"
+    best = best0 = None
+    for other, _ in others:  # le joueur qui perd le moins à céder un match lt
+        with_game = score(totals + game - other.per_game_lt)
+        if best is None or with_game > best[0]:
+            best = (with_game, other)
+        best0 = max(best0 if best0 is not None else -np.inf, score(totals + base_game - other.per_game_lt))
+    other = best[1]
+    return best[0] - now, best0 - now, f"{other.display or other.name} : 1 match lt perdu si je joue"
 
 
 def _start(iso):
@@ -150,7 +180,7 @@ def _start(iso):
         return ""
 
 
-def evaluate(team, games_dvp, fixtures_today, pool, league, today):
+def evaluate(team, games_dvp, fixtures_today, pool, league, today, score):
     """Lignes joueur du bloc (dicts) pour mes joueurs qui jouent ce soir ; aussi les absents."""
     table = dvp.defense_table(games_dvp) if games_dvp else {}
     params = z_params(pool, league) if pool is not None else None
@@ -182,11 +212,14 @@ def evaluate(team, games_dvp, fixtures_today, pool, league, today):
             line["defense"] = f"{opp} {'ext.' if home else 'dom.'}, {n} m. : " + ", ".join(
                 f"{LABELS[c]} {v * 100:+.0f} %" if c in COUNTING else f"{LABELS[c]} {v:+.1f} pt" for c, v in parts[:3])
         line["value"] = line["base"] + line["effect"]
-        line["threshold"], line["source"] = threshold(team, p) if p.found else (0.0, "sans projection")
-        line["verdict"] = ("Jouer" if line["value"] > line["threshold"] else "Garder le match") if p.found \
-            else "sans projection"
+        if p.found:
+            line["gain"], line["gain0"], line["source"] = gains(team, p, p.per_game_st, line["stats"], score)
+            line["verdict"] = "Jouer" if line["gain"] > GAIN_TOLERANCE else "Garder le match"
+        else:
+            line["gain"] = line["gain0"] = 0.0
+            line["source"], line["verdict"] = "sans projection", "sans projection"
         playing.append(line)
-    playing.sort(key=lambda l: -(l["value"] - l["threshold"]))
+    playing.sort(key=lambda l: -l["gain"])
     return playing, idle, injured
 
 
@@ -198,24 +231,24 @@ def _stats_cells(per_game):
     return cells
 
 
-def rows(team, games_dvp, fixtures_today, pool, league, day, starters=8):
+def rows(team, games_dvp, fixtures_today, pool, league, day, score, starters=8):
     """Bloc « Ce soir » de hauteur fixe (BLOCK_ROWS lignes)."""
     title = [f"Ce soir ({team.manager}) : matchs du {day.isoformat()} (date de New York)",
-             "valeur du match = valeur/match st + effet de la défense adverse (onglet dvp, même lieu, écart "
-             f"tempéré : n / (n + {SHRINK_GAMES}) matchs) ; seuil = valeur du match lt que le plafond fait gagner "
-             "(si je garde ce match) ou perdre (si je le joue) ailleurs ; Jouer si valeur > seuil"]
+             "gain du match = mes points roto espérés en le jouant (stats ajustées par la défense adverse, onglet "
+             f"dvp, même lieu, écart tempéré n / (n + {SHRINK_GAMES}) matchs) moins en le gardant (le plafond "
+             "donne alors ce match à un autre joueur plus tard) : même mesure que l'optimiseur ; Jouer si gain > 0. "
+             "Valeur (z-scores) à titre indicatif"]
     out = [title]
     if fixtures_today is None:
         out.append(["Programme du soir indisponible (ESPN) : bloc non calculé."])
     else:
-        playing, idle, injured = evaluate(team, games_dvp, fixtures_today, pool, league, day)
+        playing, idle, injured = evaluate(team, games_dvp, fixtures_today, pool, league, day, score)
         out.append(HEADER)
         for l in playing[:MAX_PLAYERS]:
             out.append([l["name"], l["player"].positions, l["match"], l["start"], l["defense"]]
                        + _stats_cells(l["stats"])
-                       + [round(l["base"], 2), round(l["effect"], 2), round(l["value"], 2),
-                          round(l["threshold"], 2), l["source"], round(l["value"] - l["threshold"], 2),
-                          l["verdict"]])
+                       + [round(l["base"], 2), round(l["effect"], 2), round(l["value"], 2), l["source"],
+                          round(l["gain0"], 4), round(l["gain"], 4), l["verdict"]])
         if not playing:
             out.append(["Aucun de mes joueurs ne joue ce soir."])
         go = sum(l["verdict"] == "Jouer" for l in playing)
@@ -245,8 +278,12 @@ def block(result, games_dvp, league, http=None, now=None):
     pool = (result.get("context") or {}).get("st_pool") or (result.get("context") or {}).get("lt_pool")
     roster = league.get("roster") or {}
     starters = sum(int(v) for k, v in roster.items() if k not in ("BN", "IL")) or 8
+    from scripts.season.engine import roto_scorer
+
     try:
-        return rows(team, games_dvp, fixtures_today, pool, league, day, starters)
+        opponents = [t for t in result["teams"] if t is not team]
+        score = roto_scorer(opponents, result["categories"], result["weights"])
+        return rows(team, games_dvp, fixtures_today, pool, league, day, score, starters)
     except Exception as exc:      # jamais bloquant pour les projections
         log.warning("[Ce soir] Bloc non calculé (%s).", exc)
         return placeholder(f"bloc non calculé ({exc}).")

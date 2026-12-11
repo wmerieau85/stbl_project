@@ -755,7 +755,7 @@ def push_sheet(table, league, settings=None):
 
     gs = league.get("google_sheets") or {}
     tab = gs.get("accuracy_tab") or "sources_accuracy"
-    write_tab(open_spreadsheet(gs["draft_spreadsheet_id"], settings), tab, table)
+    write_tab(open_spreadsheet(gs["draft_spreadsheet_id"], settings), tab, table, style=True)
     return tab
 
 
