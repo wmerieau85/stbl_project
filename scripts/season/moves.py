@@ -46,6 +46,7 @@ stats réelles : elles restent acquises à l'équipe), mon lineup est réoptimis
 taux d'alignement.
 """
 
+import dataclasses
 import itertools
 import logging
 from dataclasses import dataclass, field
@@ -98,6 +99,14 @@ class Move:
     partner_loses: bool = False          # recherche auto : ajouté pour le minimum, l'autre manager perd
     tier: str = ""                       # recherche auto autour de mes joueurs : palier de repli (TIERS)
     alternatives: list = field(default_factory=list)   # joueurs libres auto : autres [joueurs lâchés], même gain
+    # seuil de rentabilité d'un joueur libre (voir role_breakeven) : gain s'il joue tous ses matchs au niveau lt,
+    # s'il tient son rôle récent (niveau st) jusqu'à la fin, matchs au niveau st nécessaires (None : jamais)
+    role_done: bool = False
+    role_gain_lt: float | None = None
+    role_gain_st: float | None = None
+    role_games_needed: float | None = None
+    role_games_expected: float | None = None
+    bet: bool = False                    # pari : rentable seulement si son rôle récent tient assez de matchs
 
     @property
     def value_diff(self):
@@ -226,14 +235,16 @@ class Simulator:
         team.actual_points, team.actual_rank, team.lineup = base.actual_points, base.actual_rank, base.lineup
         return team
 
-    def evaluate(self, me, my_entries, partner=None, partner_entries=None):
-        """(équipes, points par catégorie) après le mouvement."""
+    def evaluate(self, me, my_entries, partner=None, partner_entries=None, adjust=None):
+        """(équipes, points par catégorie) après le mouvement ; adjust(mon équipe) avant l'optimisation."""
         teams = list(self.teams)
         if partner is not None:
             other = self.rebuild(self.teams[partner], partner_entries)
             apply_lineup_rate(other, self.teams[partner].lineup_rate)
             teams[partner] = other
         mine = self.rebuild(self.teams[me], my_entries)
+        if adjust is not None:
+            adjust(mine)
         teams[me] = mine
         optimize_team(mine, [t for i, t in enumerate(teams) if i != me], self.cats, self.weights)
         values = np.array([category_values(t.final, self.cats) for t in teams])
@@ -379,6 +390,11 @@ def simulate(result, league):
         out = _trades(sim, me, p, conf)
     else:
         out = _free_agents(sim, me, p, conf)
+    if out["mode"] in (AUTO_FREE_AGENT, "free agent"):
+        min_gain = min_move_gain(conf)
+        for m in out["moves"]:
+            if not m.role_done:
+                role_breakeven(sim, me, m, min_gain)
     sims = int(league.get("season", {}).get("simulations", 2000))
     for m in out["moves"]:
         proj = standings_projection(m.teams, sim.cats, sim.weights, sims=sims)
@@ -413,6 +429,8 @@ def min_move_gain(conf):
 
 PERCEIVED, PROJECTED = "perceived", "projected"     # Optim | Moves | Value basis
 PERCEIVED_COLUMNS = ("Valeur perçue cédée", "Valeur perçue reçue", "Écart perçu (%)")
+ROLE_COLUMNS = ("Gain au niveau lt", "Gain si rôle récent tenu", "Matchs nécessaires (niveau st)",
+                "Matchs attendus (ajouté)")      # joueurs libres : seuil de rentabilité (role_breakeven)
 
 
 def display_order(m):
@@ -847,12 +865,108 @@ def _auto_free_agents(sim, me, conf):
         moves.append(_tie_break(kept(a), min_gain))
     moves.sort(key=lambda m: (-round(m.my_gain, 3), -m.value_recv))
     best = adds_kept
+    bets = _role_bets(sim, me, my_team, drops, adds, set(adds_kept), limit, shortlist, min_gain)
+    moves += bets
     log.info("[Moves auto joueurs libres] %d de mes joueurs x %d joueurs libres = %d combinaisons au crible, "
              "%d simulées, %d qui me font gagner au moins %.2f pt, %d affichées.", len(drops), len(adds), len(g),
              len(simulated), len(best), min_gain, len(moves))
     return {"mode": AUTO_FREE_AGENT, "partner": None, "partner_team": None, "fixed": [], "tested": len(g),
             "kept": len(best), "min_gain": min_gain, "simulated": len(simulated), "drops": len(drops), "free_count": len(adds),
+            "bets": len(bets),
             "tolerance": None, "moves": moves}
+
+
+# --- Seuil de rentabilité d'un joueur libre (rôle récent) ------------------------------------------
+
+ROLE_STEPS = 7      # recherche dichotomique du nombre de matchs nécessaires (précision : matchs attendus / 128)
+
+
+def _role_gain(sim, me, entries, name, n):
+    """(gain roto, matchs alignés du joueur) si `name` joue ses n premiers matchs attendus au niveau st (forme
+    récente), les suivants au niveau lt ; mon lineup est réoptimisé."""
+    def adjust(team):
+        for x in team.players:
+            if x.name == name:
+                st = min(max(n, 0.0), x.games_expected)
+                x.games_st_expected, x.games_lt_expected = st, x.games_expected - st
+
+    teams, points = sim.evaluate(me, entries, adjust=adjust)
+    used = sum(x.games_used for x in teams[me].players if x.name == name)
+    return float(points.sum(axis=1)[me] - sim.base_total[me]), used
+
+
+def role_breakeven(sim, me, m, min_gain):
+    """Matchs au niveau st (rôle récent) qu'il faut au joueur libre ajouté pour que le mouvement me fasse
+    gagner au moins Min gain, le reste de la saison au niveau lt : 0 s'il est rentable même au niveau lt,
+    None s'il ne l'est pas même en tenant son rôle récent jusqu'à la fin. Un seul joueur ajouté."""
+    m.role_done = True
+    if len(m.recv) != 1:
+        return m
+    name = m.recv[0].name
+    entries = [_entry(x) for x in m.teams[me].players]
+    total = m.recv[0].games_expected
+    m.role_games_expected = total
+    if total <= 1e-9:
+        return m
+    m.role_gain_lt = _role_gain(sim, me, entries, name, 0.0)[0]
+    m.role_gain_st = _role_gain(sim, me, entries, name, total)[0]
+    if m.role_gain_lt >= min_gain:
+        m.role_games_needed = 0.0
+    elif m.role_gain_st >= min_gain:
+        lo, hi = 0.0, total
+        for _ in range(ROLE_STEPS):
+            mid = (lo + hi) / 2
+            if _role_gain(sim, me, entries, name, mid)[0] >= min_gain:
+                hi = mid
+            else:
+                lo = mid
+        m.role_games_needed = hi
+    return m
+
+
+def _role_bets(sim, me, my_team, drops, adds, shown, limit, shortlist, min_gain):
+    """Paris : joueurs libres non retenus sur l'horizon court, mais qui me feraient gagner au moins Min gain
+    s'ils tenaient leur rôle récent (niveau st) jusqu'à la fin. Crible avec tous leurs matchs au niveau st,
+    puis simulation exacte (2 joueurs à lâcher au plus par joueur libre) ; triés par matchs nécessaires."""
+    if not drops or not adds:
+        return []
+    full = [dataclasses.replace(a, games_st_expected=a.games_expected, games_lt_expected=0.0) for a in adds]
+    side = _Side(sim, my_team, [[d] for d in drops], [[a] for a in full])
+    g, r = (a.ravel() for a in np.meshgrid(np.arange(len(drops)), np.arange(len(adds)), indexing="ij"))
+    values = np.repeat(sim.base_values.astype(float)[None], len(g), axis=0)
+    values[:, me] = _values_batch(np.array(my_team.final) + side.delta(g, r), sim.cats)
+    gains = (_rows_points(values, [me], sim.cats, sim.weights)[:, 0] - sim.base_total[me]).reshape(len(drops), len(adds))
+    best = gains.max(axis=0)
+    order = [a for a in np.argsort(-best) if a not in shown and best[a] >= min_gain][:shortlist]
+    bets = []
+    for a in order:
+        add = adds[a]
+        tried = []
+        for d in np.argsort(-gains[:, a])[:2]:
+            entries = [_entry(x) for x in my_team.players if x is not drops[d]] + [_entry(add)]
+            tried.append((*_role_gain(sim, me, entries, add.name, add.games_expected), d, entries))
+        gain_st, used, d, entries = max(tried, key=lambda t: t[0])
+        if gain_st < min_gain or used < MIN_RECV_GAMES:
+            continue
+        teams, points = sim.evaluate(me, entries)
+        move = sim.move(me, [drops[d]], [x for x in teams[me].players if x.name == add.name], teams, points)
+        move.bet = True
+        role_breakeven(sim, me, move, min_gain)
+        if move.role_games_needed is not None:
+            bets.append(move)
+    bets.sort(key=lambda m: (m.role_games_needed, -m.role_gain_st))
+    return bets[:limit]
+
+
+def _role_status(m):
+    if not m.role_done or m.role_games_expected is None:
+        return ""
+    if m.role_games_needed is None:
+        return "pas rentable, même si son rôle récent tient"
+    if m.role_games_needed <= 1e-9:
+        return "rentable même au niveau lt"
+    return (("pari : " if m.bet else "") +
+            f"rentable s'il tient son rôle récent {m.role_games_needed:.0f} matchs sur {m.role_games_expected:.0f}")
 
 
 # --- Restitution -----------------------------------------------------------------------------
@@ -910,13 +1024,19 @@ def _move_row(i, m, manager, status, cats):
         row += [round(m.perceived_give, 1), round(m.perceived_recv, 1), _pct(_value_diff(m.perceived_give, m.perceived_recv))]
     else:
         row += ["", "", ""]
+    if m.role_done and m.role_games_expected is not None:
+        r2 = lambda v: "" if v is None else round(v, 2)
+        needed = "jamais" if m.role_games_needed is None else round(m.role_games_needed, 1)
+        row += [r2(m.role_gain_lt), r2(m.role_gain_st), needed, round(m.role_games_expected, 1)]
+    else:
+        row += ["", "", "", ""]
     return row
 
 
 def _header(labels):
     """En-tête des mouvements : colonnes fixes, points puis stats par catégorie, valeurs perçues."""
     return list(FIXED_COLUMNS) + [f"{l} (pts)" for l in labels] + [f"{l} (stats)" for l in labels] + \
-        list(PERCEIVED_COLUMNS)
+        list(PERCEIVED_COLUMNS) + list(ROLE_COLUMNS)
 
 
 def rows(out):
@@ -950,7 +1070,10 @@ def rows(out):
         lines.append(["Combinaisons", f"{out['drops']} de mes joueurs (hors IL) x {out['free_count']} joueurs "
                                       f"libres = {out['tested']} testées au crible, {out['simulated']} simulées, "
                                       f"{out['kept']} qui me font gagner au moins {out['min_gain']:.2f} pt, "
-                                      f"{len(out['moves'])} affichées"])
+                                      f"{len(out['moves']) - out.get('bets', 0)} affichées"])
+        lines.append(["Paris", f"{out.get('bets', 0)} joueur(s) libre(s) rentables seulement si leur rôle récent "
+                               "(niveau st) tient assez de matchs : en fin de tableau, du plus petit au plus grand "
+                               "nombre de matchs nécessaires"])
     else:
         lines.append(["Mouvement", "joueurs libres (statut waivers non vérifié)"])
         lines.append(["Joueurs lâchés", _names(out["fixed"])])
@@ -983,7 +1106,7 @@ def rows(out):
         elif trade:
             manager, status = partner.manager, "hors tolérance" if m.out_of_tolerance else "dans la tolérance"
         else:
-            manager, status = "joueurs libres", ""
+            manager, status = "joueurs libres", _role_status(m)
         lines.append(_move_row(i, m, manager, status, cats))
     lines.append([])
     lines.append(["Valeur perçue (3 dernières colonnes) = moyenne réelle de la saison par match au-dessus du niveau de "
@@ -1002,6 +1125,12 @@ def rows(out):
                   "Gain roto = points roto attendus en fin de saison, après réoptimisation de mon lineup ; "
                   "colonnes (pts) = points roto gagnés ou perdus par catégorie ; colonnes (stats) = écart de mes stats de fin de "
                   "saison (FG% / FT% en points de pourcentage, ex. 0,35 = +0,35 %, les autres en unités sur la saison)."])
+    lines.append(["Joueurs libres, 4 dernières colonnes : gain roto si le joueur ajouté joue tous ses matchs au "
+                  "niveau lt (projections de fin de saison), puis s'il tient son rôle récent (niveau st) jusqu'à la "
+                  "fin ; matchs nécessaires = nombre de ses premiers matchs au niveau st (le reste au niveau lt) "
+                  "pour gagner au moins Optim | Moves | Min gain (0 : rentable même au niveau lt, « jamais » : "
+                  "pas rentable même s'il tient) ; à comparer à ses matchs attendus. Gain roto (moi) = horizon "
+                  "court habituel (st sur Season | ST days jours)."])
     return lines
 
 
@@ -1026,8 +1155,9 @@ def console(out):
                 f"libres, {out['simulated']} simulées, {out['kept']} qui me font gagner)",
                 f"Sans mouvement : {out['base_points']:.1f} pts, rang {out['base_rank']}"]
         for i, m in enumerate(out["moves"], 1):
+            role = _role_status(m)
             text.append(f"{i:>2}. lâcher {_given(m)}, prendre {_names(m.recv)} : {m.my_gain:+.2f} pts, "
-                        f"rang {m.rank} ; matchs alignés : {_games(m.recv_detail)}")
+                        f"rang {m.rank} ; matchs alignés : {_games(m.recv_detail)}" + (f" ; {role}" if role else ""))
         if not out["moves"]:
             text.append("Aucun joueur libre ne me fait gagner de points.")
         return "\n".join(text)
