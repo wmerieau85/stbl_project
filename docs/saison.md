@@ -117,7 +117,7 @@ fixe), en-tête en ligne 9, propositions à partir de la ligne 10, toujours dans
 
 | A | B | C | D | E | F | G | H | I | J | K | L | M | N | O | P | Q... |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| # | Je cède (ou lâche) | Je reçois (ou ajoute) | Valeur cédée | Valeur reçue | Écart valeur (%) | Gain roto (moi) | Gain roto (partenaire, vide pour les joueurs libres) | Manager (« joueurs libres ») | Statut (gagnant-gagnant, il perd des points, dans / hors tolérance ; vide pour les joueurs libres) | Matchs alignés (reçus) | Effet sur mes autres joueurs | Points projetés | Rang projeté | Titre (%) | Podium (%) | points puis stats par catégorie, puis Valeur perçue cédée / reçue / Écart perçu (%) |
+| # | Je cède (ou lâche) | Je reçois (ou ajoute) | Valeur cédée | Valeur reçue | Écart valeur (%) | Gain roto (moi) | Gain roto (partenaire, vide pour les joueurs libres) | Manager (« joueurs libres ») | Statut (gagnant-gagnant, il perd des points, dans / hors tolérance ; joueurs libres : seuil de rentabilité, voir plus bas) | Matchs alignés (reçus) | Effet sur mes autres joueurs | Points projetés | Rang projeté | Titre (%) | Podium (%) | points puis stats par catégorie, puis Valeur perçue cédée / reçue / Écart perçu (%), puis (joueurs libres) Gain au niveau lt / Gain si rôle récent tenu / Matchs nécessaires (niveau st) / Matchs attendus (ajouté) |
 Réglages dans l'onglet settings :
 
 | Ligne | Colonne 2 | Colonne 3 |
@@ -172,6 +172,20 @@ Anciens types toujours acceptés : `manager` (= `trade` avec joueurs), `auto` (r
   remplaçants qui ne jouent pas), on propose de lâcher celui de plus faible valeur (le moins utile en
   remplaçant) et les autres sont cités, « Grayson Allen (ou Cam Spencer, même gain) ». Un joueur libre que mon
   lineup n'alignerait jamais n'est pas proposé (son gain ne viendrait que d'un autre lineup pour mes joueurs). Moins d'une seconde pour 15 équipes.
+- Joueurs libres, seuil de rentabilité (rôle récent) : l'horizon court (st) ne dure que `ST days` jours et
+  les projections lt suivent avec retard un joueur dont le rôle grandit ; un tel joueur ne paraît presque
+  jamais rentable. Pour chaque joueur libre affiché, on calcule donc le gain roto s'il joue tous ses matchs
+  au niveau lt, puis s'il tient son rôle récent (niveau st) jusqu'à la fin, et le **nombre de matchs
+  nécessaires** : ses N premiers matchs au niveau st, les suivants au niveau lt, plus petit N qui me fait
+  gagner au moins `Min gain` (recherche dichotomique, mon lineup réoptimisé à chaque essai ; 0 = rentable
+  même au niveau lt, « jamais » = pas rentable même s'il tient). À comparer à ses matchs attendus : « rentable
+  s'il tient son rôle récent 5 matchs sur 54 » est un pari facile à juger (blessure d'un coéquipier qui dure,
+  nouveau rôle de titulaire...). Les projections st et lt ne changent pas.
+- Recherche auto de joueurs libres, **paris** : en plus des mouvements rentables sur l'horizon court, les
+  joueurs libres qui ne le seraient qu'en tenant leur rôle récent (crible avec tous leurs matchs au niveau st,
+  puis simulation exacte, 2 joueurs à lâcher au plus par joueur libre) sont ajoutés en fin de tableau, statut
+  « pari : ... », du plus petit au plus grand nombre de matchs nécessaires (au plus `Free agent results`).
+  Leur « Gain roto (moi) » reste celui de l'horizon court (souvent négatif). Quelques dizaines de secondes de plus.
 - Valeur d'un joueur : valeur par match au-dessus du niveau de remplacement (dernier joueur d'effectif
   de la ligue, 180e pour 15 x 12 ; phase st sur l'horizon court, lt ensuite) x matchs attendus d'ici la
   fin de saison. Les stats réelles restent à l'équipe qui les a faites ; mon lineup est réoptimisé,

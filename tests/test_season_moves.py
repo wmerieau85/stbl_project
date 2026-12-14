@@ -107,7 +107,7 @@ def test_free_agents_best_replacement_first():
     assert out["moves"][0].my_gain > 0 > out["moves"][1].my_gain
     rows = moves.rows(out)
     assert rows[moves.HEADER_ROW - 1][:3] == ["#", "Je cède", "Je reçois"]
-    assert rows[moves.HEADER_ROW][8:10] == ["joueurs libres", ""]
+    assert rows[moves.HEADER_ROW][8:10] == ["joueurs libres", "rentable même au niveau lt"]
 
 
 def test_identity_move_has_no_gain():
@@ -568,12 +568,67 @@ def test_perceived_values_shown_at_the_end_of_each_row():
     out = moves.simulate(result, league)
     rows = moves.rows(out)
     header, first = rows[moves.HEADER_ROW - 1], rows[moves.HEADER_ROW]
-    assert header[-3:] == list(moves.PERCEIVED_COLUMNS) and len(first) == len(header)
+    assert header[-7:-4] == list(moves.PERCEIVED_COLUMNS) and len(first) == len(header)
+    assert header[-4:] == list(moves.ROLE_COLUMNS)
     m = out["moves"][0]
-    assert first[-3:-1] == [round(m.perceived_give, 1), round(m.perceived_recv, 1)]
+    assert first[-7:-5] == [round(m.perceived_give, 1), round(m.perceived_recv, 1)]
     assert header[:len(moves.FIXED_COLUMNS)] == list(moves.FIXED_COLUMNS)    # colonnes fixes inchangées
 
 
 def test_value_basis_setting():
     cfg, _ = C.parse_rows(C.build_rows() + [["Optim | Moves", "Value basis", "projected"]])
     assert cfg["league"]["moves"]["value_basis"] == "projected"
+
+
+def _role_result(league, horizon):
+    """G : 1 pt par match en lt, 4 en forme récente (st) ; matchs du 1er au 10 novembre, horizon court de
+    `horizon` jours. Moi : A (5) et B (2), plafond de 20 matchs (tous alignés)."""
+    lt_values = dict(VALUES, G=1, H=0.5)
+    st_values = dict(lt_values, G=4)
+    lt = Pool([_player(i, n, v) for i, (n, v) in enumerate(lt_values.items())])
+    st = Pool([_player(i, n, v) for i, (n, v) in enumerate(st_values.items())])
+    teams = []
+    for manager, names in ROSTERS.items():
+        roster = {"players": [{"player": n, "nba_team": "DEN", "positions": "C", "slot": "C"} for n in names],
+                  "games": {"C": {"remaining": 20}}}
+        teams.append(project_team(manager, manager, roster, None, lt, st, GAMES, TODAY, horizon, league))
+    return {"teams": teams, "categories": ["pts"], "weights": [1.0],
+            "projection": standings_projection(teams, ["pts"], [1.0], sims=50),
+            "context": {"lt_pool": lt, "st_pool": st, "games": GAMES, "today": TODAY, "horizon": horizon,
+                        "league": league}}
+
+
+def test_free_agent_bet_needs_games_of_recent_form():
+    """Horizon court de 2 jours (2 matchs en st) : lâcher B (2 x 10) pour G (4 x 2 + 1 x 8 = 16) fait perdre,
+    G n'est pas proposé comme mouvement rentable. Mais s'il tient sa forme récente plus de 10 / 3 = 3,3 matchs
+    (4n + 1 x (10 - n) > 20), il est rentable : proposé en pari, avec le nombre de matchs nécessaires."""
+    league = _league([], {"type": "auto free agent", "manager": ""})
+    out = moves.simulate(_role_result(league, 2), league)
+    assert out["bets"] == 1 and len(out["moves"]) == 1
+    bet = out["moves"][0]
+    assert bet.bet and _names(bet.recv) == ["G"] and _names(bet.give) == ["B"] and bet.my_gain < 0
+    assert bet.role_gain_lt < 0 < bet.role_gain_st
+    assert bet.role_games_needed == pytest.approx(10 / 3, abs=0.15) and bet.role_games_expected == 10
+    rows = moves.rows(out)
+    header = rows[moves.HEADER_ROW - 1]
+    row = rows[moves.HEADER_ROW]
+    assert row[header.index("Statut")] == "pari : rentable s'il tient son rôle récent 3 matchs sur 10"
+    assert row[header.index("Matchs nécessaires (niveau st)")] == round(bet.role_games_needed, 1)
+    assert any(r and r[0] == "Paris" for r in rows[:moves.HEADER_ROW])
+    assert "pari : rentable" in moves.console(out)
+
+
+def test_free_agent_breakeven_when_already_profitable_or_never():
+    """Horizon de 15 jours (10 matchs en st) : G est rentable sur l'horizon court, seuil 3,3 matchs ; H (0,5)
+    ne l'est jamais."""
+    league = _league(["B"], {"type": "free agent", "manager": ""})
+    out = moves.simulate(_role_result(league, 15), league)
+    by = {_names(m.recv)[0]: m for m in out["moves"]}
+    assert by["G"].my_gain > 0 and not by["G"].bet
+    assert by["G"].role_games_needed == pytest.approx(10 / 3, abs=0.15)
+    assert by["H"].role_games_needed is None
+    rows = moves.rows(out)
+    header = rows[moves.HEADER_ROW - 1]
+    row = next(r for r in rows[moves.HEADER_ROW:] if r and r[2] == "H")
+    assert row[header.index("Matchs nécessaires (niveau st)")] == "jamais"
+    assert row[header.index("Statut")] == "pas rentable, même si son rôle récent tient"
