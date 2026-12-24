@@ -88,6 +88,27 @@ Les 2 derniers jours lus sont relus (matchs encore en cours au lancement précé
 Lecture facultative : si ESPN ne répond pas, Projections se termine en « OK (avertissement) » et les
 onglets restent inchangés. Ces données serviront au conseil « Ce soir ».
 
+Les mêmes feuilles de match remplissent l'onglet `game_logs` : une ligne par joueur et par match joué
+(équipe, adversaire, lieu, poste, minutes et stats), journal utilisé par « Simuler un joueur libre ». Un
+match déjà dans `dvp_games` mais absent de `game_logs` est relu (le premier lancement rattrape la saison).
+
+### Simuler un joueur libre (onglet fa_sim)
+
+Réglages de la section `Moves | Free agent sim` de l'onglet settings : `Player` (joueur libre),
+`Minutes` (temps de jeu supposé par match ; vide = sa moyenne des 30 derniers jours), `Until` (rôle tenu
+jusqu'à cette date AAAA-MM-JJ ; vide = fin de saison), `Drop` (mon joueur à lâcher ; vide = les 3 meilleurs
+choix parmi mes joueurs hors IL). Lancé par Saison > Simuler un mouvement quand `Player` est renseigné
+(avec ou sans `Moves | Team 1 / 2`, simulés aussi s'ils sont remplis). L'onglet `fa_sim` montre :
+
+- **stats par match** : saison, 30 derniers jours, 10 derniers matchs, matchs joués à au moins le temps de jeu
+  supposé moins 3 minutes, projections lt et st, et l'hypothèse = stats par minute des 30 derniers jours
+  ramenées vers celles de la projection lt (300 minutes récentes pèsent autant que la projection), x minutes
+  supposées ; valeur par match en z-scores ;
+- **effet sur mon équipe** (points roto attendus en fin de saison, lineup réoptimisé) : rôle tenu jusqu'à la
+  date (90 % des matchs de son équipe, puis projection lt), rôle toute la saison, projection lt seule ; matchs
+  au rôle nécessaires pour gagner au moins `Optim | Moves | Min gain` ; verdict ;
+- **10 derniers matchs** du journal (`game_logs`).
+
 ### Simulation de mouvements (moves_reco)
 
 `python -m scripts.season moves` (menu Saison > Optim Moves ; option `--no-sheet` : console +

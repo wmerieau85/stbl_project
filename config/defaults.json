@@ -206,7 +206,8 @@
       "value_basis": "perceived",
       "perceived_min_games": 5,
       "players": [],
-      "compare": {}
+      "compare": {},
+      "fa_sim": {"player": "", "minutes": "", "until": "", "drop": ""}
     },
     "history": {
       "projections_days": 7,

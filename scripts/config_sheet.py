@@ -192,6 +192,14 @@ PARAMS = [
     ("Optim | Moves", "Free agent shortlist", "league", "moves.fa_shortlist", "int",
      "joueurs libres : meilleurs pris un par un, combinés ensuite quand plusieurs joueurs sont lâchés ; "
      "recherche auto : combinaisons simulées exactement après le crible"),
+    ("Moves | Free agent sim", "Player", "league", "moves.fa_sim.player", "optstr",
+     "Simuler un mouvement : joueur libre à simuler (onglet fa_sim) ; vide = pas de simulation de joueur libre"),
+    ("Moves | Free agent sim", "Minutes", "league", "moves.fa_sim.minutes", "optstr",
+     "temps de jeu supposé par match (vide = sa moyenne des 30 derniers jours)"),
+    ("Moves | Free agent sim", "Until", "league", "moves.fa_sim.until", "optstr",
+     "rôle tenu jusqu'à cette date AAAA-MM-JJ (vide = fin de saison), puis projection lt"),
+    ("Moves | Free agent sim", "Drop", "league", "moves.fa_sim.drop", "optstr",
+     "mon joueur à lâcher (vide = les 3 meilleurs choix parmi mes joueurs hors IL)"),
     ("Optim | History", "Projections interval (days)", "league", "history.projections_days", "int",
      "photos des projections ros, des fenêtres l30 / l15 / l07 et des projections finales lt / st : une tous les N jours au plus"),
     ("Optim | History", "Stats interval (days)", "league", "history.stats_days", "int",
@@ -417,7 +425,7 @@ def build_rows(cfg=None, bootstrap=None):
              ("Settings | Phases", None), ("Settings | Draft", None), ("Sheets | Settings", None),
              ("Sheets | Tab", None), ("Sheets | Draft", None), ("Sheets | Projections", None),
              ("Sheets | Season", None), ("Optim | Draft", None), ("Optim | Season", None),
-             ("Optim | Minutes", None), ("Optim | Moves", None), ("Optim | History", None), ("Pipeline | Import", None), ("Pipeline | Export", None), ("Draft Lottery | Managers", None),
+             ("Optim | Minutes", None), ("Optim | Moves", None), ("Moves | Free agent sim", None), ("Optim | History", None), ("Pipeline | Import", None), ("Pipeline | Export", None), ("Draft Lottery | Managers", None),
              ("Draft Lottery | Active", None), ("Draft Lottery | Number Balls", None),
              ("Draft Lottery | Lottery Number", None), ("Draft Lottery | Balls", None)]
     for section, special in order:
