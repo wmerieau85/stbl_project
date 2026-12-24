@@ -121,8 +121,35 @@ def test_update_writes_both_tabs(monkeypatch):
     monkeypatch.setattr(dvp, "_read_tab", lambda book, tab: [])
     http = _Http({"20261015": ["1"]}, {"1": _summary(home_players=NOP, away_players=GSW)})
     games = dvp.update(None, {}, {"active_season": "2026-27"}, http=http, today=date(2026, 10, 16))
-    assert len(games) == 6 and set(written) == {"dvp", "dvp_games"}
+    assert len(games) == 6 and set(written) == {"dvp", "dvp_games", "game_logs"}
     assert len(written["dvp_games"]) == 1 + 6
-    monkeypatch.setattr(dvp, "fetch", lambda *a: ([], 0))
+    assert written["game_logs"][0] == dvp.LOGS_HEADER and len(written["game_logs"]) == 1 + 5   # 5 ont joué
+    monkeypatch.setattr(dvp, "fetch", lambda *a, **k: ([], 0, [], 0))
     written.clear()
     assert dvp.update(None, {}, {"active_season": "2026-27"}) == [] and written == {}
+
+
+def test_player_rows_one_line_per_player_who_played():
+    rows = dvp.player_rows("401", "2026-12-07", _summary(home_players=NOP, away_players=GSW))
+    assert len(rows) == 5                                                  # remplaçant DNP écarté
+    curry = next(r for r in rows if r[5] == "Stephen Curry")
+    assert curry[:8] == ["401", "2026-12-07", "GSW", "NOP", "Ext", "Stephen Curry", "G", 30.0]
+    stats = dict(zip(dvp.STATS, curry[8:]))
+    assert (stats["pts"], stats["fgm"], stats["fga"], stats["fg3m"], stats["ftm"]) == (47, 14, 21, 9, 10)
+    assert next(r for r in rows if r[5] == "Zion Williamson")[4] == "Dom"
+
+
+def test_parse_logs_reads_back_sheet_values():
+    rows = dvp.player_rows("1", "2026-12-01", _summary(home_players=NOP, away_players=GSW))
+    sheet = [dvp.LOGS_HEADER] + [[str(v).replace(".", ",") for v in r] for r in rows] + [["", ""]]
+    assert dvp.parse_logs(sheet) == rows
+
+
+def test_fetch_fills_game_logs_for_games_already_in_dvp_games():
+    """dvp_games déjà à jour, game_logs vide : les matchs sont relus pour le journal seulement."""
+    summary = _summary(home_players=NOP, away_players=GSW)
+    stored = dvp.game_rows("1", "2026-10-15", summary)
+    http = _Http({"20261015": ["1"]}, {"1": summary})
+    games, added, logs, added_logs = dvp.fetch(stored, "2026-27", date(2026, 10, 16), http, logs=[])
+    assert sorted(games) == sorted(stored) and added == 0
+    assert added_logs == 1 and len(logs) == 5

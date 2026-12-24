@@ -315,9 +315,17 @@ def _games_timeline(season):
 
 
 def _simulate(result, settings, league, book):
-    """Simuler un mouvement (Moves | Team 1 / Team 2) : bloc de moves_reco à partir de la ligne SIM_ROW."""
-    from scripts.season import moves
+    """Simuler un mouvement (Moves | Team 1 / Team 2) : bloc de moves_reco à partir de la ligne SIM_ROW ;
+    joueur libre de Moves | Free agent sim : onglet fa_sim (l'un, l'autre ou les deux)."""
+    from scripts.season import fa_sim, moves
 
+    simulated = (league.get("moves") or {}).get("simulate") or {}
+    trade = any(str(n).strip() for side in ("team1", "team2") for n in simulated.get(side) or [])
+    rc = 0
+    if fa_sim.wanted(league):
+        rc = _fa_sim(result, settings, league, book)
+        if not trade:
+            return rc
     try:
         out = moves.simulate_trade(result, league)
     except moves.MovesError as exc:
@@ -333,6 +341,28 @@ def _simulate(result, settings, league, book):
         write_rows(book, league.get("google_sheets", {}).get("moves_reco_tab") or "moves_reco", rows, moves.SIM_ROW,
                    style=True, highlight=league["draft"].get("my_team"))
     print(moves.simulation_console(out))
+    return rc
+
+
+def _fa_sim(result, settings, league, book):
+    """Simuler un joueur libre (Moves | Free agent sim) : onglet fa_sim."""
+    from scripts.season import fa_sim
+
+    try:
+        out = fa_sim.simulate(result, league, fa_sim.load_logs(book, league))
+    except (fa_sim.FaSimError, ValueError) as exc:
+        log.error("%s", exc)
+        return 1
+    rows = fa_sim.rows(out)
+    os.makedirs(EXPORTS_DIR, exist_ok=True)
+    path = os.path.join(EXPORTS_DIR, f"fa_sim_{settings['active_season']}.csv")
+    with open(path, "w", encoding="utf-8-sig", newline="") as fh:
+        csv.writer(fh, delimiter=";").writerows(rows)
+    if book is not None:
+        from scripts.sheets import write_tab
+        write_tab(book, league.get("google_sheets", {}).get("fa_sim_tab") or "fa_sim", rows, style=True,
+                  highlight=league["draft"].get("my_team"))
+    print(fa_sim.console(out))
     return 0
 
 

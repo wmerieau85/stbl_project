@@ -9,6 +9,9 @@ L'onglet dvp en tire, par poste et par équipe, les stats concédées par match 
 TO ; FG% et FT% = total réussis / total tentés) : saison entière, puis l'équipe à domicile et à l'extérieur,
 avec une ligne « Moyenne ligue » par poste comme référence.
 
+Les mêmes feuilles de match remplissent aussi l'onglet game_logs : une ligne par joueur et par match
+(minutes et stats), pour le journal des matchs d'un joueur (Simuler un joueur libre, voir fa_sim).
+
 Sources (sans clé, joignables depuis GitHub Actions) :
     https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=AAAAMMJJ   (matchs du jour)
     https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=ID          (feuille de match)
@@ -32,6 +35,7 @@ STATS = ("pts", "reb", "ast", "fg3m", "stl", "blk", "tov", "fgm", "fga", "ftm", 
 ESPN_LABELS = {"PTS": ("pts",), "REB": ("reb",), "AST": ("ast",), "STL": ("stl",), "BLK": ("blk",),
                "TO": ("tov",), "FG": ("fgm", "fga"), "3PT": ("fg3m", None), "FT": ("ftm", "fta")}
 GAMES_HEADER = ["Match", "Date", "Équipe", "Adversaire", "Lieu", "Poste"] + list(STATS)
+LOGS_HEADER = ["Match", "Date", "Équipe", "Adversaire", "Lieu", "Joueur", "Poste", "min"] + list(STATS)
 HOME, AWAY, ALL = "Dom", "Ext", "Tous"
 COLUMNS = (("PTS", "pts"), ("REB", "reb"), ("AST", "ast"), ("3PM", "fg3m"), ("STL", "stl"), ("BLK", "blk"),
            ("TO", "tov"))
@@ -71,8 +75,8 @@ def scoreboard_events(data):
     return out
 
 
-def game_rows(event, day, data):
-    """Feuille de match ESPN -> lignes de dvp_games (équipe qui défend, poste, stats concédées)."""
+def _blocks(data):
+    """Feuille de match ESPN -> (lieux {équipe: home / away}, blocs joueurs, équipes des blocs)."""
     venues = {}
     for team in ((data.get("header") or {}).get("competitions") or [{}])[0].get("competitors") or []:
         venues[team_code((team.get("team") or {}).get("abbreviation"))] = team.get("homeAway")
@@ -80,28 +84,61 @@ def game_rows(event, day, data):
     teams = [team_code((b.get("team") or {}).get("abbreviation")) for b in blocks]
     if len(blocks) != 2 or set(teams) != set(venues):
         raise ValueError("feuille de match incomplète")
+    return venues, blocks, teams
+
+
+def _athletes(block):
+    """Joueurs d'un bloc ayant joué : (nom, poste G / F / C ou None, minutes, {stat: valeur})."""
+    for table in block.get("statistics") or []:
+        labels = table.get("labels") or table.get("names") or []
+        for athlete in table.get("athletes") or []:
+            info = athlete.get("athlete") or {}
+            stats = athlete.get("stats") or []
+            if athlete.get("didNotPlay") or len(stats) != len(labels):
+                continue
+            values, minutes = dict.fromkeys(STATS, 0.0), 0.0
+            for label, value in zip(labels, stats):
+                if label == "MIN":
+                    minutes = _number(value)
+                keys = ESPN_LABELS.get(label)
+                if not keys:
+                    continue
+                parts = str(value).split("-") if len(keys) == 2 else [value]
+                for key, part in zip(keys, parts):
+                    if key:
+                        values[key] += _number(part)
+            yield (info.get("displayName") or "", position((info.get("position") or {}).get("abbreviation")),
+                   minutes, values)
+
+
+def game_rows(event, day, data):
+    """Feuille de match ESPN -> lignes de dvp_games (équipe qui défend, poste, stats concédées)."""
+    venues, blocks, teams = _blocks(data)
     out = []
     for i, block in enumerate(blocks):
         defense = teams[1 - i]
         totals = {p: dict.fromkeys(STATS, 0.0) for p in POSITIONS}
-        for table in block.get("statistics") or []:
-            labels = table.get("labels") or table.get("names") or []
-            for athlete in table.get("athletes") or []:
-                pos = position(((athlete.get("athlete") or {}).get("position") or {}).get("abbreviation"))
-                stats = athlete.get("stats") or []
-                if pos is None or athlete.get("didNotPlay") or len(stats) != len(labels):
-                    continue
-                for label, value in zip(labels, stats):
-                    keys = ESPN_LABELS.get(label)
-                    if not keys:
-                        continue
-                    parts = str(value).split("-") if len(keys) == 2 else [value]
-                    for key, part in zip(keys, parts):
-                        if key:
-                            totals[pos][key] += _number(part)
+        for _, pos, _, values in _athletes(block):
+            if pos is None:
+                continue
+            for key in STATS:
+                totals[pos][key] += values[key]
         venue = HOME if venues[defense] == "home" else AWAY
         for pos in POSITIONS:
             out.append([event, day, defense, teams[i], venue, pos] + [totals[pos][s] for s in STATS])
+    return out
+
+
+def player_rows(event, day, data):
+    """Feuille de match ESPN -> lignes de game_logs (un joueur ayant joué par ligne)."""
+    venues, blocks, teams = _blocks(data)
+    out = []
+    for i, block in enumerate(blocks):
+        venue = HOME if venues[teams[i]] == "home" else AWAY
+        for name, pos, minutes, values in _athletes(block):
+            if name:
+                out.append([event, day, teams[i], teams[1 - i], venue, name, pos or "", minutes]
+                           + [values[s] for s in STATS])
     return out
 
 
@@ -129,37 +166,54 @@ def days_to_read(stored, start, today):
     return out
 
 
-def fetch(stored, season, today, http=None):
-    """Lignes de dvp_games complétées par les matchs terminés pas encore lus ; (lignes, nouveaux matchs)."""
+def fetch(stored, season, today, http=None, logs=None):
+    """Lignes de dvp_games complétées par les matchs terminés pas encore lus ; (lignes, nouveaux matchs).
+
+    logs (lignes de game_logs) : complétées aussi, matchs manquants relus même s'ils sont déjà dans
+    dvp_games ; retourne alors (lignes, nouveaux matchs, lignes de game_logs, nouveaux matchs du journal)."""
     if http is None:
         from scripts.http_client import HttpClient
         http = HttpClient(pause_seconds=0.2)
     rows = [list(r) for r in stored]
     seen = {r[0] for r in rows}
-    added = failed = 0
-    for iso in days_to_read(rows, season_start(season), today):
+    log_rows = [list(r) for r in logs] if logs is not None else None
+    seen_logs = {r[0] for r in log_rows} if log_rows is not None else set()
+    added = added_logs = failed = 0
+    for iso in days_to_read(log_rows if log_rows is not None else rows, season_start(season), today):
         board = _json(http, SCOREBOARD_URL.format(day=iso.replace("-", "")))
         if board is None:
             failed += 1
             continue
         for event in scoreboard_events(board):
-            if event in seen:
+            need = event not in seen
+            need_log = log_rows is not None and event not in seen_logs
+            if not need and not need_log:
                 continue
             summary = _json(http, SUMMARY_URL.format(event=event))
             try:
                 if summary is None:
                     raise ValueError("feuille de match indisponible")
-                rows += game_rows(event, iso, summary)
+                new = game_rows(event, iso, summary) if need else []
+                new_logs = player_rows(event, iso, summary) if need_log else []
             except (ValueError, KeyError, IndexError) as exc:
                 log.warning("[DvP] Match %s du %s : %s.", event, iso, exc)
                 failed += 1
                 continue
-            seen.add(event)
-            added += 1
+            if need:
+                rows += new
+                seen.add(event)
+                added += 1
+            if need_log:
+                log_rows += new_logs
+                seen_logs.add(event)
+                added_logs += 1
     if failed:
         log.warning("[DvP] %d lecture(s) ESPN en échec : reprises au prochain lancement.", failed)
     rows.sort(key=lambda r: (r[1], r[0], r[2], POSITIONS.index(r[5])))
-    return rows, added
+    if log_rows is None:
+        return rows, added
+    log_rows.sort(key=lambda r: (r[1], r[0], r[2], r[5]))
+    return rows, added, log_rows, added_logs
 
 
 def parse_stored(values):
@@ -170,6 +224,17 @@ def parse_stored(values):
             continue
         out.append([str(row[0]), str(row[1]), row[2], row[3], row[4], row[5]]
                    + [_number(str(v).replace(",", ".")) for v in row[6:len(GAMES_HEADER)]])
+    return out
+
+
+def parse_logs(values):
+    """Contenu de l'onglet game_logs -> lignes (en-tête et lignes illisibles écartées)."""
+    out = []
+    for row in values or []:
+        if len(row) < len(LOGS_HEADER) or row[0] in ("", LOGS_HEADER[0]) or not row[5]:
+            continue
+        out.append([str(row[0]), str(row[1]), row[2], row[3], row[4], row[5], row[6]]
+                   + [_number(str(v).replace(",", ".")) for v in row[7:len(LOGS_HEADER)]])
     return out
 
 
@@ -249,14 +314,20 @@ def update(book, league, settings, http=None, today=None):
 
     gs = league.get("google_sheets") or {}
     tab, games_tab = gs.get("dvp_tab") or "dvp", gs.get("dvp_games_tab") or "dvp_games"
+    logs_tab = gs.get("game_logs_tab") or "game_logs"
     today = today or date.today()
     stored = parse_stored(_read_tab(book, games_tab))
-    games, added = fetch(stored, settings["active_season"], today, http)
+    stored_logs = parse_logs(_read_tab(book, logs_tab))
+    games, added, logs, added_logs = fetch(stored, settings["active_season"], today, http, logs=stored_logs)
     if not games:
         log.warning("[DvP] Aucun match lu sur ESPN : onglets %s / %s inchangés.", tab, games_tab)
         return []
     if added or not stored:
         write_tab(book, games_tab, [GAMES_HEADER] + games, style=True)
+    if logs and (added_logs or not stored_logs):
+        write_tab(book, logs_tab, [LOGS_HEADER] + logs)
+        log.info("[DvP] Onglet %s : %d lignes joueur (%d matchs, %d nouveaux).", logs_tab, len(logs),
+                 len({r[0] for r in logs}), added_logs)
     write_tab(book, tab, rows(games, today), style=True)
     count = len({r[0] for r in games})
     log.info("[DvP] Onglet %s mis à jour : %d matchs (%d nouveaux), postes %s.", tab, count, added,
