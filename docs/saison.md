@@ -98,7 +98,9 @@ Réglages de la section `Moves | Free agent sim` de l'onglet settings : `Player`
 `Minutes` (temps de jeu supposé par match ; vide = sa moyenne des 30 derniers jours), `Until` (rôle tenu
 jusqu'à cette date AAAA-MM-JJ ; vide = fin de saison), `Drop` (mon joueur à lâcher ; vide = les 3 meilleurs
 choix parmi mes joueurs hors IL). Lancé par Saison > Simuler un mouvement quand `Player` est renseigné
-(avec ou sans `Moves | Team 1 / 2`, simulés aussi s'ils sont remplis). L'onglet `fa_sim` montre :
+(avec ou sans `Moves | Team 1 / 2`, simulés aussi s'ils sont remplis). Un joueur déjà dans mon effectif
+est accepté : personne n'est lâché, ses gains sont comparés à sa projection actuelle (un joueur d'un autre
+manager est refusé). L'onglet `fa_sim` montre :
 
 - **stats par match** : saison, 30 derniers jours, 10 derniers matchs, matchs joués à au moins le temps de jeu
   supposé moins 3 minutes, projections lt et st, et l'hypothèse = stats par minute des 30 derniers jours

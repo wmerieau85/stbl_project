@@ -48,7 +48,7 @@ _I = {s: i for i, s in enumerate(STATS)}
 COLUMNS = (("PTS", "pts"), ("REB", "reb"), ("AST", "ast"), ("3PM", "fg3m"), ("STL", "stl"), ("BLK", "blk"),
            ("TO", "tov"))
 STATS_HEADER = ["Période", "Matchs", "MIN"] + [label for label, _ in COLUMNS] + ["FG%", "FT%", "Valeur/match (z)"]
-GAINS_HEADER = ["Je lâche", "Gain roto (rôle jusqu'à la date)", "Gain si rôle tenu toute la saison",
+GAINS_HEADER = ["Mouvement", "Gain roto (rôle jusqu'à la date)", "Gain si rôle tenu toute la saison",
                 "Gain au niveau lt (sans rôle)", "Matchs au rôle nécessaires", "Matchs au rôle d'ici la date",
                 "Matchs alignés (fenêtre)", "Verdict"]
 LOG_HEADER = ["Date", "Adversaire", "Lieu", "MIN"] + [label for label, _ in COLUMNS] + ["FG", "FT"]
@@ -163,17 +163,20 @@ def _period(label, rows, params, league):
     return _line(label, games, played / games, totals / games, params, league)
 
 
-def _find_free(sim, name):
+def _find_free(sim, name, me):
+    """(joueur des projections lt, joueur de mon effectif ou None) ; refusé s'il est chez un autre manager."""
     pl = sim.ctx["lt_pool"].find(name)
     if pl is None:
         raise FaSimError(f"Moves | Free agent sim : « {name} » absent des projections lt.")
     key = name_key(pl.name)
-    for team in sim.teams:
+    for i, team in enumerate(sim.teams):
         for x in team.players:
             if key in moves._keys(x):
-                raise FaSimError(f"« {pl.name} » est dans l'effectif de {team.manager} : pas un joueur libre "
+                if i == me:
+                    return pl, x
+                raise FaSimError(f"« {pl.name} » est dans l'effectif de {team.manager} : ni libre ni à moi "
                                  "(un échange se simule avec Moves | Team 1 / Team 2).")
-    return pl
+    return pl, None
 
 
 def simulate(result, league, logs, today=None):
@@ -186,7 +189,7 @@ def simulate(result, league, logs, today=None):
     today = today or ctx["today"]
     me = sim.index(league["draft"].get("my_team"))
     my_team = sim.teams[me]
-    pl = _find_free(sim, conf["player"])
+    pl, mine = _find_free(sim, conf["player"], me)
     st = ctx["st_pool"].find(pl.name) if ctx.get("st_pool") is not None else None
     games_log = player_log(logs, [pl.name, conf["player"]])
     recent = [r for r in games_log if r[1] >= (today - timedelta(days=RECENT_DAYS)).isoformat()]
@@ -218,10 +221,12 @@ def simulate(result, league, logs, today=None):
     window = min(window, total)
     role_value = z_value(role, params, league)
 
+    keys = {name_key(pl.name)} | (moves._keys(mine) if mine is not None else set())
+
     def scenario(role_games, lt_games):
         def adjust(team):
             for x in team.players:
-                if x.name == pl.name:
+                if moves._keys(x) & keys:
                     x.per_game_st = role.copy()
                     x.value_st = role_value
                     x.games_st_expected, x.games_lt_expected = role_games, max(0.0, lt_games)
@@ -229,14 +234,18 @@ def simulate(result, league, logs, today=None):
         return adjust
 
     def gain(drop, adjust):
-        entries = [moves._entry(x) for x in my_team.players if x is not drop] + [moves._fa_entry(pl)]
+        entries = [moves._entry(x) for x in my_team.players if x is not drop]
+        if mine is None:
+            entries.append(moves._fa_entry(pl))
         teams, points = sim.evaluate(me, entries, adjust=adjust)
-        used = sum(x.games_st_used for x in teams[me].players if x.name == pl.name)
+        used = sum(x.games_st_used for x in teams[me].players if moves._keys(x) & keys)
         return float(points.sum(axis=1)[me] - sim.base_total[me]), used
 
     p_play = base.p_play
     in_window = scenario(window * P_ROLE, (total - window) * p_play)
-    if conf["drop"]:
+    if mine is not None:      # déjà dans mon effectif : comparé à sa projection actuelle, personne lâché
+        drops = [None]
+    elif conf["drop"]:
         drops = [sim.find_on(my_team, conf["drop"])]
     else:
         drops = [x for x in my_team.players if str(x.slot or "").upper() not in moves.IL_SLOTS]
@@ -249,7 +258,9 @@ def simulate(result, league, logs, today=None):
         g_season = gain(drop, scenario(total * P_ROLE, 0.0))[0]
         g_lt = gain(drop, scenario(0.0, total * p_play))[0]
         needed = None
-        if g_lt >= min_gain:
+        if mine is not None:
+            pass
+        elif g_lt >= min_gain:
             needed = 0.0
         elif g_season >= min_gain:
             lo, hi = 0.0, total * P_ROLE
@@ -275,10 +286,16 @@ def simulate(result, league, logs, today=None):
     return {"player": pl, "base": base, "minutes": minutes, "until": conf["until"], "today": today,
             "window": window, "role_games": window * P_ROLE, "total": total, "p_play": p_play,
             "stats": stats, "log": games_log[-LAST_GAMES:][::-1], "results": results, "min_gain": min_gain,
-            "minutes_given": conf["minutes"] is not None, "lt_mpg": lt_mpg}
+            "minutes_given": conf["minutes"] is not None, "lt_mpg": lt_mpg, "mine": mine is not None}
 
 
 def verdict(r, out):
+    if out.get("mine"):
+        if r["window"] >= out["min_gain"]:
+            return "ce rôle vaut plus que sa projection actuelle : à aligner s'il le tient"
+        if r["window"] <= -out["min_gain"]:
+            return "ce rôle vaut moins que sa projection actuelle"
+        return "ce rôle ne change presque rien à sa projection actuelle"
     if r["window"] >= out["min_gain"]:
         return "signer : rentable avec ce rôle jusqu'à la date"
     if r["needed"] is None:
@@ -289,6 +306,12 @@ def verdict(r, out):
             f"({out['role_games']:.0f} attendus d'ici la date)")
 
 
+def _drop_label(r):
+    if r["drop"] is None:
+        return "personne (déjà dans mon effectif : gains comparés à sa projection actuelle)"
+    return f"lâcher {r['drop'].display or r['drop'].name}"
+
+
 def rows(out):
     """Lignes de l'onglet fa_sim."""
     pl, base = out["player"], out["base"]
@@ -296,7 +319,8 @@ def rows(out):
     hurt = (" ; blessé : absent jusqu'à la fin de saison" if base.out_until == "season"
             else f" ; blessé : retour le {base.out_until}" if base.out_until else "")
     lines = [[f"Simuler un joueur libre - au {out['today'].isoformat()}"],
-             ["Joueur", f"{pl.name} ({base.nba_team or pl.team}, {pl.positions}){hurt}"],
+             ["Joueur", f"{pl.name} ({base.nba_team or pl.team}, {pl.positions}){hurt}"
+                        + (" ; déjà dans mon effectif" if out.get("mine") else "")],
              ["Hypothèse", f"{out['minutes']:.0f} min / match"
                            + ("" if out["minutes_given"] else f" (sa moyenne des {RECENT_DAYS} derniers jours)")
                            + f" jusqu'au {until} : {out['window']:.0f} matchs de son équipe, joués à "
@@ -305,8 +329,8 @@ def rows(out):
              [], ["Stats par match"], STATS_HEADER] + out["stats"]
     lines += [[], ["Effet sur mon équipe (points roto attendus en fin de saison)"], GAINS_HEADER]
     for r in out["results"]:
-        needed = "jamais" if r["needed"] is None else round(r["needed"], 1)
-        lines.append([r["drop"].display or r["drop"].name, round(r["window"], 2), round(r["season"], 2),
+        needed = ("" if out.get("mine") else "jamais") if r["needed"] is None else round(r["needed"], 1)
+        lines.append([_drop_label(r), round(r["window"], 2), round(r["season"], 2),
                       round(r["lt"], 2), needed, round(out["role_games"], 1), round(r["used"], 1), verdict(r, out)])
     lines += [[], [f"{LAST_GAMES} derniers matchs"], LOG_HEADER]
     for r in out["log"]:
@@ -328,7 +352,7 @@ def console(out):
     text = [f"Joueur libre : {out['player'].name}, {out['minutes']:.0f} min / match, "
             f"{out['role_games']:.0f} matchs au rôle"]
     for r in out["results"]:
-        text.append(f"  lâcher {r['drop'].display or r['drop'].name} : {r['window']:+.2f} pts (rôle jusqu'à la date), "
+        text.append(f"  {_drop_label(r)} : {r['window']:+.2f} pts (rôle jusqu'à la date), "
                     f"{r['season']:+.2f} (toute la saison), {r['lt']:+.2f} (lt) ; {verdict(r, out)}")
     return "\n".join(text)
 

@@ -85,9 +85,21 @@ def test_minutes_default_to_recent_average_and_until_limits_the_window():
     assert out["window"] == 4                                        # matchs du 1er au 4 novembre
 
 
+def test_my_own_player_is_compared_to_his_current_projection():
+    """B (2 pts / match) déjà chez moi, à 30 min : personne lâché, gain positif face à sa projection."""
+    league = _fa_league(player="B")
+    out = fa_sim.simulate(_result(league), league, [_log("2026-10-20", 30, 15, name="B")])
+    (only,) = out["results"]
+    assert out["mine"] and only["drop"] is None and only["window"] > 0 and only["needed"] is None
+    assert fa_sim.verdict(only, out).startswith("ce rôle vaut plus")
+    assert any("déjà dans mon effectif" in str(c) for r in fa_sim.rows(out) for c in r)
+
+
 def test_rostered_player_and_bad_settings_are_refused():
-    league = _fa_league(player="A")
-    with pytest.raises(fa_sim.FaSimError, match="effectif de Moi"):
+    league = _league([], {"type": "auto free agent", "manager": ""})
+    other = next(t for t in _result(league)["teams"] if t.manager != league["draft"]["my_team"])
+    league = _fa_league(player=other.players[0].name)
+    with pytest.raises(fa_sim.FaSimError, match=f"effectif de {other.manager}"):
         fa_sim.simulate(_result(league), league, LOGS)
     with pytest.raises(fa_sim.FaSimError, match="Minutes"):
         fa_sim.settings_of(_fa_league(minutes="trente"))
