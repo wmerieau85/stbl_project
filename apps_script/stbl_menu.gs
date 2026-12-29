@@ -11,7 +11,8 @@
  * Après le lancement, le menu suit cette ligne (WAIT_SECONDS au plus : un script Apps Script est limité à
  * 6 minutes) et affiche le résultat : message en bas à droite si OK, fenêtre en cas d'erreur.
  *
- * Page web : doGet affiche la page que Python dépose dans l'onglet web (scripts/web.py). À déployer une fois :
+ * Page web : doGet affiche la page que Python dépose dans l'onglet web (scripts/web.py) ; ses boutons appellent
+ * webRefresh, webSimulate, webStatus et webHtml. À déployer une fois :
  * Déployer > Nouveau déploiement > Application Web, exécuter en tant que « Moi », accès « Moi uniquement ».
  */
 
@@ -25,6 +26,8 @@ var TOKEN_PROPERTY = 'GITHUB_TOKEN';
 var WAIT_SECONDS = 330;       // suivi du traitement après le lancement (limite Apps Script : 6 minutes)
 var POLL_SECONDS = 5;         // relecture de la ligne de l'onglet runs
 var PROGRESS_SECONDS = 30;    // message « en cours » toutes les 30 s
+var TEAM_PLAYERS = 4;         // lignes Player 1 à 4 de Moves | Team 1 / Team 2
+var RUNNING_MINUTES = 20;     // au-delà, un lancement resté « en cours » n'en bloque plus un autre (page web)
 var NO_WAIT = ['draft_watch'];  // traitements continus : pas de suivi
 
 // code (scripts/run.py) -> libellé du menu
@@ -191,21 +194,134 @@ function launch_(code) {
 // --- page web : ligne 1 de l'onglet web = date et longueur du texte, puis un morceau par ligne
 
 function doGet() {
-  var sheet = SpreadsheetApp.getActive().getSheetByName(WEB_TAB);
-  var last = sheet ? sheet.getLastRow() : 0;
-  var html = '';
-  if (last > 1) {
-    var text = sheet.getRange(2, 1, last - 1, 1).getValues().map(function (r) { return r[0]; }).join('');
-    if (text.length === Number(sheet.getRange(1, 2).getValue())) {     // sinon : écriture en cours
-      html = Utilities.newBlob(Utilities.base64Decode(text)).getDataAsString('UTF-8');
-    }
-  }
-  if (!html) {
-    html = '<p style="font:16px sans-serif">Page pas encore prête : lance STBL &gt; Tout rafraîchir dans le ' +
-           'classeur, ou recharge dans une minute si un lancement est en cours.</p>';
-  }
+  var html = webHtml() ||
+    '<p style="font:16px sans-serif">Page pas encore prête : lance STBL &gt; Tout rafraîchir dans le ' +
+    'classeur, ou recharge dans une minute si un lancement est en cours.</p>';
   return HtmlService.createHtmlOutput(html).setTitle('STBL')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+// page complète, ou vide si l'onglet manque ou est en cours d'écriture
+function webHtml() {
+  var sheet = SpreadsheetApp.getActive().getSheetByName(WEB_TAB);
+  var last = sheet ? sheet.getLastRow() : 0;
+  if (last < 2) {
+    return '';
+  }
+  var text = sheet.getRange(2, 1, last - 1, 1).getValues().map(function (r) { return r[0]; }).join('');
+  if (text.length !== Number(sheet.getRange(1, 2).getValue())) {
+    return '';
+  }
+  return Utilities.newBlob(Utilities.base64Decode(text)).getDataAsString('UTF-8');
+}
+
+function webRefresh() {
+  return webLaunch_('season_all');
+}
+
+// écrit les joueurs dans Moves | Team 1 / Team 2 (onglet settings), puis lance « Simuler un mouvement »
+function webSimulate(give, get) {
+  var sides = {'Moves | Team 1': give, 'Moves | Team 2': get};
+  for (var name in sides) {
+    var list = sides[name];
+    if (!Array.isArray(list) || list.length < 1 || list.length > TEAM_PLAYERS ||
+        !list.every(function (p) { return typeof p === 'string' && p.trim() && !/^[=+]/.test(p); })) {
+      return {error: 'Choisis 1 à ' + TEAM_PLAYERS + ' joueurs de chaque côté.'};
+    }
+  }
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    return {error: 'Un autre lancement est en préparation, réessaie dans un instant.'};
+  }
+  try {
+    var running = running_();
+    if (running) {
+      return {error: running.label + ' est en cours : attends la fin avant de simuler.'};
+    }
+    var sheet = SpreadsheetApp.getActive().getSheetByName(SETTINGS_TAB);
+    var rows = sheet.getDataRange().getValues();
+    var cells = [];
+    for (var section in sides) {
+      for (var n = 1; n <= TEAM_PLAYERS; n++) {
+        var row = settingRow_(rows, section, 'Player ' + n);
+        if (!row) {
+          return {error: section + ' | Player ' + n + ' absent de settings : lance STBL > Maintenance > ' +
+                         'Compléter settings.'};
+        }
+        cells.push([row, sides[section][n - 1] || '']);
+      }
+    }
+    cells.forEach(function (c) { sheet.getRange(c[0], 3).setValue(c[1]); });
+    SpreadsheetApp.flush();
+    return webStart_('season_simulate');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// état d'un lancement (ligne de l'onglet runs), en texte : google.script.run refuse les dates
+function webStatus(key) {
+  var sheet = runsSheet_();
+  var last = sheet.getLastRow();
+  var rows = last > 1 ? sheet.getRange(2, 1, last - 1, RUNS_HEADER.length).getValues() : [];
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if (String(rows[i][0]) === String(key)) {
+      return {status: String(rows[i][3]), seconds: String(rows[i][6]), detail: String(rows[i][8])};
+    }
+  }
+  return {status: 'erreur', seconds: '', detail: 'Ligne du lancement absente de l\'onglet ' + RUNS_TAB + '.'};
+}
+
+// un lancement déjà en cours est suivi au lieu d'en ajouter un autre
+function webLaunch_(code) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    return {error: 'Un autre lancement est en préparation, réessaie dans un instant.'};
+  }
+  try {
+    var running = running_();
+    if (running && running.code !== code) {
+      return {error: running.label + ' est en cours : attends la fin avant de relancer.'};
+    }
+    return running || webStart_(code);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function webStart_(code) {
+  var run = dispatch_(code);
+  SpreadsheetApp.flush();
+  return run.error ? {error: run.error} : {key: run.key, code: code, label: LABELS[code]};
+}
+
+// dernier lancement non terminé (demandé ou en cours depuis moins de RUNNING_MINUTES), hors veille de draft
+function running_() {
+  var sheet = runsSheet_();
+  var last = sheet.getLastRow();
+  var first = Math.max(2, last - 9);
+  var rows = last > 1 ? sheet.getRange(first, 1, last - first + 1, 4).getValues() : [];
+  for (var i = rows.length - 1; i >= 0; i--) {
+    var key = String(rows[i][0]);
+    var code = key.slice(16);
+    if (['demandé', 'en cours'].indexOf(String(rows[i][3])) < 0 || !LABELS[code] || NO_WAIT.indexOf(code) >= 0) {
+      continue;
+    }
+    var asked = Utilities.parseDate(key.slice(0, 15), 'Europe/Paris', 'yyyyMMdd-HHmmss');
+    if (Date.now() - asked.getTime() < RUNNING_MINUTES * 60000) {
+      return {key: key, code: code, label: LABELS[code]};
+    }
+  }
+  return null;
+}
+
+function settingRow_(rows, section, name) {
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i][0]).trim() === section && String(rows[i][1]).trim() === name) {
+      return i + 1;
+    }
+  }
+  return 0;
 }
 
 // --- rafraîchissement du matin : déclencheur Google, plus ponctuel que les tâches planifiées de GitHub

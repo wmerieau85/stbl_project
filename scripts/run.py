@@ -51,7 +51,7 @@ COMMANDS = {
     "yahoo_stats": Command("Yahoo > Standings + Team Log", (_m("scripts.yahoo", "stats"),)),
     "season_update": Command("Saison > Projections", (_m("scripts.season", "update"), _m("scripts.web"))),
     "season_moves": Command("Chercher des mouvements", (_m("scripts.season", "moves"), _m("scripts.web"))),
-    "season_simulate": Command("Simuler un mouvement", (_m("scripts.season", "simulate"),)),
+    "season_simulate": Command("Simuler un mouvement", (_m("scripts.season", "simulate"), _m("scripts.web"))),
     "season_analysis": Command("Saison > Analyse draft / à date", (_m("scripts.season", "analysis"),),
                                history=True),
     # tout ce que lit l'onglet board, dans l'ordre des dépendances ; seule la première étape modifie la base ;

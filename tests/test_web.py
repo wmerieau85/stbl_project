@@ -68,6 +68,7 @@ def test_season_blocks_come_from_season_reco(league):
     assert [c["cat"] for c in data["categories"]] == ["PTS"]
     assert data["categories"][0]["points"] == pytest.approx(mine["points"], abs=0.1)
     assert [p["name"] for p in data["roster"]] == ["A", "B"] and data["roster"][0]["lt"] == 5
+    assert data["teams"] == {"Moi": ["A", "B"], "Rival": ["C", "D"], "Autre": ["E", "F"]}
     evening = web.tonight(rows)
     assert [(p["name"], p["verdict"], p["gain"]) for p in evening["players"]] == [
         ("A", "Jouer", 0.04), ("B", "Garder le match", -0.1)]
@@ -93,10 +94,22 @@ def test_moves_come_from_the_search_not_the_simulation(league):
     assert data["date"] == "2026-10-31" and data["search"].startswith("échange avec Rival")
 
 
+def test_simulation_shows_both_teams_and_is_empty_without_one(league):
+    league["moves"]["simulate"] = {"team1": ["B"], "team2": ["C"]}
+    out = moves.simulate_trade(_result(league), league)
+    rows = [["Mouvements - simulation au 2026-10-31"]] + [[] for _ in range(moves.SIM_ROW - 2)]
+    data = web.simulation(rows + moves.simulation_rows(out))
+    assert [t[0] for t in data["teams"]] == ["Moi", "Rival"] and "->" in data["teams"][0][1]
+    assert [(m["give"], m["get"], m["manager"]) for m in data["moves"]] == [("B", "C", "Rival")]
+    assert data["search"].startswith("Moi cède B") and web.moves(rows)["moves"] == []
+    empty = web.simulation(rows)
+    assert empty["moves"] == [] and empty["teams"] == []
+
+
 def test_moves_message_when_nothing_found():
     rows = [["Mouvements - simulation au 2026-10-31"], [], moves._header(["PTS"]), ["", "aucun échange"], []]
     assert web.moves(rows)["moves"] == [] and web.moves(rows)["message"] == "aucun échange"
-    assert web.moves([])["message"]
+    assert web.moves([])["moves"] == []
 
 
 def test_free_agents_without_team_sorted_by_rank_per_game():
@@ -118,7 +131,7 @@ def test_free_agents_without_team_sorted_by_rank_per_game():
 def test_page_embeds_data_without_closing_the_script():
     html = web.page({"x": "</script><b>é"})
     assert html.count("</script>") == 1 and web.MARK not in html
-    assert json.loads(re.search(r"const D=(.*);\n", html).group(1)) == {"x": "</script><b>é"}
+    assert json.loads(re.search(r"let D=/\*DATA\*/(.*)/\*END\*/;\n", html).group(1)) == {"x": "</script><b>é"}
 
 
 class Sheet:
@@ -191,3 +204,7 @@ def test_failure_is_a_warning(monkeypatch):
 def test_apps_script_reads_the_same_tab():
     script = open(os.path.join(ROOT, "apps_script", "stbl_menu.gs"), encoding="utf-8").read()
     assert f"var WEB_TAB = '{web.WEB_TAB}'" in script and "function doGet()" in script
+    page = open(web.TEMPLATE, encoding="utf-8").read()
+    called = set(re.findall(r"(?:call|start)\('(\w+)'", page))
+    assert called == {"webRefresh", "webSimulate", "webStatus", "webHtml"}
+    assert all(f"function {name}(" in script for name in called)

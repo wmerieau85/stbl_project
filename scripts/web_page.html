@@ -30,21 +30,28 @@ td:first-child{font-weight:600}tr.me{background:var(--zone)}
 .mv{border-bottom:1px solid var(--line)}summary{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px;gap:12px;padding:14px 0;cursor:pointer;list-style:none;align-items:center}summary::-webkit-details-marker{display:none}
 .mv .n{font-size:26px;font-weight:700;text-align:right;color:var(--ok)}.mv .n small{display:block;font:500 13px Barlow,Arial}.mv b{display:block}
 .d{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:16px}.d span{background:var(--zone);padding:4px 10px;border-radius:4px;font-size:15px}.d .neg{color:var(--hot)}.d p{flex-basis:100%;margin:6px 0 0}
-h2+p{margin-bottom:18px}.sp{margin-top:40px}
-@media(max-width:600px){.game{grid-template-columns:minmax(0,1fr) 112px}.game .st{grid-row:2;grid-column:1/-1}.cat{grid-template-columns:40px minmax(0,1fr)}.cat small{grid-column:2}table{font-size:14px}summary{grid-template-columns:minmax(0,1fr) 62px 62px}td:first-child,th:first-child{position:sticky;left:0;background:var(--bg);white-space:normal}tr.me td:first-child{background:var(--zone)}}
+h2+p{margin-bottom:18px}.sp{margin-top:40px}button:disabled{opacity:.55;cursor:default}
+.act{display:flex;flex-wrap:wrap;gap:16px;align-items:center}#msg{position:sticky;top:8px;z-index:2;box-shadow:0 2px 10px #0003;background:var(--zone);padding:12px 16px;border-radius:6px;margin:0 0 24px;color:var(--ink);white-space:pre-line;overflow-wrap:anywhere;max-width:none}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}fieldset{border:0;margin:0;padding:0}legend{font-weight:600;padding:0 0 8px}fieldset .row{margin-bottom:8px}
+.pick label{display:flex;gap:10px;align-items:center;min-height:44px;border-bottom:1px solid var(--line);cursor:pointer}.pick input{width:20px;height:20px;accent-color:var(--band)}
+@media(max-width:600px){.two{grid-template-columns:minmax(0,1fr)}.game{grid-template-columns:minmax(0,1fr) 112px}.game .st{grid-row:2;grid-column:1/-1}.cat{grid-template-columns:40px minmax(0,1fr)}.cat small{grid-column:2}table{font-size:14px}summary{grid-template-columns:minmax(0,1fr) 62px 62px}td:first-child,th:first-child{position:sticky;left:0;background:var(--bg);white-space:normal}tr.me td:first-child{background:var(--zone)}}
 </style></head><body>
-<header><div class="w"><div class="top"><div><h1 id="title">STBL</h1><p id="when"></p></div><a id="sheet" target="_blank" rel="noopener">Ouvrir le classeur</a></div>
+<header><div class="w"><div class="top"><div><h1 id="title">STBL</h1><p id="when"></p></div><div class="act"><a id="sheet" target="_blank" rel="noopener">Ouvrir le classeur</a><button id="go">Tout rafraîchir</button></div></div>
 <div class="kp" id="kpi"></div><nav id="nav" aria-label="Vues"></nav></div></header>
-<main class="w">
+<main class="w"><p id="msg" role="status" hidden></p>
 <section id="v-soir"><h2 id="soir-title"></h2><p id="soir-help"></p><div id="games"></div><p id="soir-info" style="margin-top:16px"></p></section>
 <section id="v-equipe" hidden><h2>Mon équipe jusqu'à la fin de saison</h2><p>Valeur par match en z-scores. L'écart compare la forme récente au long terme.</p><div class="scroll"><table id="ros"></table></div></section>
 <section id="v-classement" hidden><h2>Où gagner des points</h2><p>Points roto projetés dans chaque catégorie, ce qu'il faut pour en gagner un et la marge avant d'en perdre un.</p><div id="cats"></div><h2 class="sp">Classement projeté</h2><p>Les points à date viennent des standings Yahoo.</p><div class="scroll"><table id="std"></table></div></section>
 <section id="v-mouvements" hidden><h2>Mouvements proposés</h2><p id="mv-help"></p><div class="row"><label for="mg">Manager</label><select id="mg"></select></div><div id="mvs"></div></section>
+<section id="v-simuler" hidden><h2>Simuler un échange</h2><p>Coche 1 à 4 joueurs de chaque côté. Le calcul prend environ une minute et remplace les joueurs de Moves | Team 1 et Team 2 dans settings.</p>
+<div class="two"><fieldset><legend>Je cède</legend><div class="pick" id="give"></div></fieldset><fieldset><legend>Je reçois</legend><div class="row"><label for="who">De</label><select id="who"></select></div><div class="pick" id="get"></div></fieldset></div>
+<div class="row" style="margin-top:20px"><button id="sim">Simuler</button><span id="sim-why"></span></div>
+<h2 class="sp" id="sim-res" style="scroll-margin-top:90px">Dernière simulation</h2><p id="sim-help"></p><div id="sim-teams"></div><div id="sims"></div></section>
 <section id="v-libres" hidden><h2>Meilleurs joueurs libres</h2><p>Projections par match, même ordre que board. Statut waivers non vérifié.</p><div class="row"><button class="s" id="lt">Reste de la saison</button><button class="s" id="st">Court terme</button></div><div class="scroll"><table id="fa"></table></div></section>
 </main>
 <script>{
-const D=/*DATA*/null;
-const $=i=>document.getElementById(i),S=D.season,T=D.tonight,Q=D.search;
+let D=/*DATA*/null/*END*/;
+const $=i=>document.getElementById(i);
 const e=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const n=(x,d=1)=>x==null?'':x.toFixed(d).replace('.',',').replace('-','−');
 const f=(x,d=2)=>x==null?'':(x>0?'+':'')+n(x,d);
@@ -55,10 +62,17 @@ const table=(id,head,rows,empty)=>{$(id).innerHTML=rows.length?'<thead><tr>'+hea
 const row=(cells,me)=>`<tr${me?' class="me"':''}>`+cells.map(c=>`<td>${e(c)}</td>`).join('')+'</tr>';
 const later='Pas encore calculé : lance STBL > Tout rafraîchir dans le classeur.';
 
-const V=[['soir','Ce soir'],['equipe','Mon équipe'],['classement','Classement'],['mouvements','Mouvements'],['libres','Joueurs libres']];
+const V=[['soir','Ce soir'],['equipe','Mon équipe'],['classement','Classement'],['mouvements','Mouvements'],['simuler','Simuler'],['libres','Joueurs libres']];
 $('nav').innerHTML=V.map(v=>`<button data-v="${v[0]}">${v[1]}</button>`).join('');
 const show=k=>{V.forEach(v=>$('v-'+v[0]).hidden=v[0]!==k);document.querySelectorAll('nav button').forEach(b=>b.dataset.v===k?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))};
 $('nav').onclick=ev=>{const b=ev.target.closest('button');if(b)show(b.dataset.v)};show('soir');
+const move=(m,open)=>`<details class="mv"${open?' open':''}><summary><div><b>Je reçois ${e(m.get)}</b><small>Je cède ${e(m.give)}, avec ${e(m.manager)}</small></div><div class="n">${f(m.mine)}<small>moi</small></div><div class="n">${m.theirs==null?'':f(m.theirs)+`<small>${e(m.manager)}</small>`}</div></summary><div class="d">${m.cats.map(c=>`<span class="${c[1]<0?'neg':''}">${e(c[0])} ${f(c[1])}</span>`).join('')}<p>${m.status?e(m.status[0].toUpperCase()+m.status.slice(1))+'. ':''}Titre ${n(m.first)} %, podium ${n(m.podium)} %.${m.gap==null?'':` Écart de valeur perçue ${f(m.gap,1)} %.`} Matchs alignés : ${e(m.games)}.</p></div></details>`;
+const FREE='joueurs libres';
+const picked=id=>[...$(id).querySelectorAll('input:checked')].map(x=>x.value);
+let busy=false;
+
+const render=()=>{
+const S=D.season,T=D.tonight,Q=D.search,X=D.sim;
 
 const me=S.standings.find(r=>r.manager===S.me);
 $('title').textContent=me?`${S.me}, ${me.rank}${me.rank===1?'er':'e'} au classement projeté`:'STBL';
@@ -79,9 +93,62 @@ table('std',['Manager','Projeté','À date','Titre','Podium'],S.standings.map(s=
 
 $('mv-help').textContent=(Q.search?Q.search[0].toUpperCase()+Q.search.slice(1)+'. ':'')+'Ouvre une ligne pour l\'effet par catégorie.';
 $('mg').innerHTML='<option value="">Tous</option>'+[...new Set(Q.moves.map(m=>m.manager))].sort().map(x=>`<option>${e(x)}</option>`).join('');
-const mv=()=>{const who=$('mg').value;$('mvs').innerHTML=Q.moves.filter(m=>!who||m.manager===who).map((m,i)=>`<details class="mv"${i?'':' open'}><summary><div><b>Je reçois ${e(m.get)}</b><small>Je cède ${e(m.give)}, avec ${e(m.manager)}</small></div><div class="n">${f(m.mine)}<small>moi</small></div><div class="n">${m.theirs==null?'':f(m.theirs)+`<small>${e(m.manager)}</small>`}</div></summary><div class="d">${m.cats.map(c=>`<span class="${c[1]<0?'neg':''}">${e(c[0])} ${f(c[1])}</span>`).join('')}<p>${m.status?e(m.status[0].toUpperCase()+m.status.slice(1))+'. ':''}Titre ${n(m.first)} %, podium ${n(m.podium)} %.${m.gap==null?'':` Écart de valeur perçue ${f(m.gap,1)} %.`} Matchs alignés : ${e(m.games)}.</p></div></details>`).join('')||none(Q.message||later)};
+const mv=()=>{const who=$('mg').value;$('mvs').innerHTML=Q.moves.filter(m=>!who||m.manager===who).map((m,i)=>move(m,!i)).join('')||none(Q.message||later)};
 $('mg').onchange=mv;mv();
 
 const fa=k=>{table('fa',['Joueur',...D.stats],D.free[k].map(r=>row([r[0],...r.slice(1).map((x,i)=>D.stats[i]==='G'?n(x,0):D.stats[i].includes('%')?n(x==null?x:100*x):n(x))])),later);['lt','st'].forEach(x=>$(x).setAttribute('aria-pressed',x===k))};
 $('lt').onclick=()=>fa('lt');$('st').onclick=()=>fa('st');fa('lt');
+
+// simulation : joueurs cochés gardés quand la page se met à jour
+const boxes=(id,names)=>{const old=picked(id);$(id).innerHTML=names.map(x=>`<label><input type="checkbox" value="${e(x)}"${old.includes(x)?' checked':''}>${e(x)}</label>`).join('')||none(later)};
+const was=$('who').value;
+$('who').innerHTML=[...Object.keys(S.teams).filter(x=>x!==S.me).sort(),FREE].map(x=>`<option>${e(x)}</option>`).join('');
+if(was)$('who').value=was;
+const theirs=()=>boxes('get',$('who').value===FREE?[...new Set([...D.free.lt,...D.free.st].map(r=>r[0]))]:S.teams[$('who').value]||[]);
+boxes('give',S.teams[S.me]||[]);theirs();
+$('who').onchange=()=>{theirs();check()};
+$('sim-help').textContent=X.moves.length?`Calculée le ${day(X.date)}. ${X.search}.`:'Aucune simulation pour le moment.';
+$('sim-teams').innerHTML=X.teams.map(t=>`<p><b>${e(t[0])}</b> : ${e(t[1])}</p>`).join('');
+$('sims').innerHTML=X.moves.map(m=>move(m,true)).join('');
+check();
+};
+
+// boutons : fonctions web* de stbl_menu.gs, absentes si la page est ouverte hors de Google
+const live=typeof google!=='undefined'&&google.script&&google.script.run;
+const call=(name,...a)=>new Promise((ok,ko)=>google.script.run.withSuccessHandler(ok).withFailureHandler(ko)[name](...a));
+const say=x=>{$('msg').hidden=!x;$('msg').textContent=x||''};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function check(){
+const a=picked('give').length,b=picked('get').length,ok=a>0&&b>0&&a<5&&b<5;
+$('sim').disabled=busy||!live||!ok;$('go').disabled=busy;
+$('sim-why').textContent=busy?'Un calcul est en cours.':ok?'':'1 à 4 joueurs de chaque côté.'}
+$('give').onchange=$('get').onchange=check;
+const follow=async run=>{
+  const t0=Date.now();let fails=0;
+  while(Date.now()-t0<20*60000){
+    await wait(5000);
+    let r;try{r=await call('webStatus',run.key);fails=0}catch(x){if(++fails>5)throw x;continue}
+    if(r.status.startsWith('OK')||r.status==='erreur'||r.status==='refusé')return r;
+    say(`${run.label} : ${r.status==='demandé'?'en attente de GitHub':r.status}, ${Math.round((Date.now()-t0)/1000)} s. Tu peux continuer à consulter la page.`)}
+  return{status:'toujours en cours',detail:"Résultat dans l'onglet runs."}};
+const reload=async()=>{
+  const h=await call('webHtml'),a='/*DA'+'TA*/',b='/*E'+'ND*/';
+  if(!h.includes(a))return false;
+  const d=JSON.parse(h.split(a)[1].split(b)[0]),fresh=d.built!==D.built;
+  D=d;render();return fresh};
+const start=async(name,...a)=>{
+  if(busy)return;
+  busy=true;check();say('Demande envoyée…');
+  try{
+    const run=await call(name,...a);
+    if(run.error){say(run.error);return}
+    const r=await follow(run),fresh=await reload();
+    say(r.status.startsWith('OK')?`${run.label} : terminé${r.seconds?' en '+r.seconds+' s':''}.`+(r.status==='OK'?'':' Avertissement :\n'+r.detail)+(fresh?'':"\nLa page n'a pas été refaite : elle montre les données précédentes."):`${run.label} : ${r.status}.\n${r.detail||''}`)
+    if(name==='webSimulate'&&fresh)$('sim-res').scrollIntoView();
+  }catch(x){say('Échec : '+(x&&x.message||x))}
+  finally{busy=false;check()}};
+$('go').hidden=!live;
+$('go').onclick=()=>start('webRefresh');
+$('sim').onclick=()=>start('webSimulate',picked('give'),picked('get'));
+render();
 }</script></body></html>

@@ -28,7 +28,8 @@ Vocabulaire : phases `draft`, `lt` (reste de la saison), `st` (horizon court) et
 - Pour un changement de calcul : analyser ou simuler sur des cas réels, proposer, attendre l'accord, puis coder.
 - Ne fusionner une pull request que s'il le demande, et après des tests au vert.
 - Après une fusion, dire quoi relancer. Si `stbl_menu.gs` a changé, rappeler de le recoller dans
-  Extensions > Apps Script.
+  Extensions > Apps Script ; si `doGet` ou une fonction `web*` a changé, aussi Déployer > Gérer les déploiements >
+  Modifier > Nouvelle version, sinon la page garde l'ancien script.
 - Ne jamais lui demander de coller un secret dans la discussion.
 
 ## Contrôles
@@ -79,9 +80,8 @@ dans la même pull request que le comportement.
 - **Un seul lancement « Tout rafraîchir »** pour tout ce que lit `board`, et rafraîchissement du matin vers 10 h
   (Paris), à activer dans le menu (PR 101). Déclencheur Google : la planification GitHub a des heures de retard.
 - **`board` en page web, hébergée par Google** : application web Apps Script du classeur, accès « Moi uniquement ».
-  Python fabrique la page, `doGet` ne fait que l'afficher. Écartés : Streamlit (veille après 12 h, publique par
-  défaut avec un dépôt public) et Cloudflare (compte et boutons de lancement à part). Étape suivante : lancer
-  « Tout rafraîchir » et simuler un échange depuis la page.
+  Python fabrique la page (PR 104), `doGet` l'affiche ; ses boutons lancent les mêmes commandes que le menu. Écartés : Streamlit (veille après 12 h, publique par
+  défaut avec un dépôt public) et Cloudflare (compte et boutons de lancement à part).
 
 ## En discussion, rien de décidé
 
