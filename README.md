@@ -283,11 +283,17 @@ Mise en place (une fois) :
 
 ## Page web de board
 
-Page en lecture seule, utilisable sur PC et téléphone : ce soir, mon équipe, classement et catégories, mouvements
-proposés, joueurs libres. `scripts/web.py` la fabrique depuis `season_reco`, `moves_reco` et `bdd` (aucun calcul
+Page utilisable sur PC et téléphone : ce soir, mon équipe, classement et catégories, mouvements proposés,
+simulation d'échange, joueurs libres. `scripts/web.py` la fabrique depuis `season_reco`, `moves_reco` et `bdd` (aucun calcul
 nouveau) et la dépose dans l'onglet masqué `web` ; la fonction `doGet` de `stbl_menu.gs` l'affiche. Elle est refaite
-par « Tout rafraîchir », « Chercher des mouvements » et « Saison : projections ». En cas d'échec, le lancement finit
+par « Tout rafraîchir », « Chercher des mouvements », « Simuler un mouvement » et « Saison : projections ». En cas d'échec, le lancement finit
 en « OK (avertissement) » et la page précédente reste. La page affiche les dates de ses données.
+
+Deux boutons lancent les commandes du menu, avec suivi à l'écran puis mise à jour de la page : **Tout rafraîchir**
+et **Simuler** (1 à 4 de mes joueurs contre 1 à 4 joueurs d'un manager, ou des joueurs libres affichés dans la page).
+Simuler remplace les joueurs de `Moves | Team 1` / `Team 2` dans `settings` ; si `Moves | Free agent sim | Player` est
+rempli, `fa_sim` est recalculé aussi, comme depuis le menu. Un seul lancement à la fois : si « Tout rafraîchir »
+tourne déjà, la page le suit au lieu d'en ajouter un.
 
 Mise en place (une fois, après avoir recollé `stbl_menu.gs`) :
 1. Extensions > Apps Script > Déployer > Nouveau déploiement, type « Application Web ».
@@ -295,7 +301,7 @@ Mise en place (une fois, après avoir recollé `stbl_menu.gs`) :
 3. Garder l'adresse obtenue en favori ; elle demande d'être connecté au compte Google du propriétaire.
 
 Une modification de la page elle-même (`scripts/web_page.html`) ne demande rien de plus qu'un lancement. Seule une
-modification de `doGet` demande de recoller le script, puis Déployer > Gérer les déploiements > Modifier > Nouvelle
+modification de `doGet` ou des fonctions `web*` demande de recoller le script, puis Déployer > Gérer les déploiements > Modifier > Nouvelle
 version (l'adresse ne change pas).
 
 ## Structure

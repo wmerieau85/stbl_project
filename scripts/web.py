@@ -1,12 +1,14 @@
-"""Page web de board (lecture seule) : fabriquée ici, affichée par l'application web Apps Script du classeur.
+"""Page web de board : fabriquée ici, affichée par l'application web Apps Script du classeur.
 
     python -m scripts.web                # relit les onglets et réécrit l'onglet web
     python -m scripts.web --out page.html # écrit la page dans un fichier, sans toucher au classeur
 
-Aucun calcul : la page reprend season_reco (ce soir, effectif, classement, catégories), moves_reco (recherche) et
-bdd (joueurs libres, même tri que board). Les tableaux sont retrouvés par leur titre et leurs en-têtes, pas par
+Aucun calcul : la page reprend season_reco (ce soir, effectifs, classement, catégories), moves_reco (recherche et
+simulation) et bdd (joueurs libres, même tri que board). Les tableaux sont retrouvés par leur titre et leurs en-têtes, pas par
 leur position. L'onglet web (masqué) porte la page encodée en base64, en morceaux car une cellule est limitée à
 50 000 caractères : ligne 1 = date et longueur totale, puis un morceau par ligne (lus par doGet, stbl_menu.gs).
+Les boutons de la page (Tout rafraîchir, Simuler) appellent les fonctions web* de stbl_menu.gs, qui lancent les mêmes
+commandes que le menu ; la page relit ensuite ses données, placées entre DATA et END.
 """
 
 import argparse
@@ -25,7 +27,7 @@ WEB_TAB = "web"               # même nom dans stbl_menu.gs (WEB_TAB)
 CHUNK = 40000
 FREE_AGENTS = 10              # par phase, comme board
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_page.html")
-MARK = "/*DATA*/null"
+MARK = "/*DATA*/null/*END*/"
 STATS = ("G", "MIN", "PTS", "TRB", "AST", "3P", "STL", "BLK", "TO", "FG%", "FT%")
 
 
@@ -119,22 +121,25 @@ def season(rows):
                     "expected": _num(r["Matchs attendus total"]), "lt": _num(r["Valeur/match (lt)"]),
                     "st": _num(r["Valeur/match (st)"]), "gap": _num(r["Écart st - lt"]),
                     "out": r["Blessé jusqu'au"]} for r in _block(rows, "Mon effectif (")],
+        "teams": _teams(rows),
     }
 
 
-def moves(rows):
-    """Recherche de mouvements (moves_reco, au-dessus de la ligne de simulation)."""
-    from scripts.season.moves import SIM_ROW
+def _teams(rows):
+    """{manager: [joueurs]} : effectifs des 15 équipes (choix des joueurs à simuler)."""
+    out = {}
+    for r in _block(rows, "Effectifs des"):
+        out.setdefault(_text(r["Manager"]), []).append(r["Joueur"])
+    return out
 
-    rows = rows[:SIM_ROW - 1]
+
+def _moves(rows):
+    """Bloc de moves_reco : date, libellé, mouvements (recherche ou simulation, même disposition)."""
     head = _find(rows, "#")
     label = _find(rows, "Mouvement", 1)
     out = {"date": _text(_get(rows[0], 0)).rsplit(" ", 1)[-1] if rows else "",
            "search": _text(_get(rows[label], 1)) if label is not None else "", "moves": [], "message": ""}
-    if head is None:
-        out["message"] = "Aucune recherche dans moves_reco."
-        return out
-    for r in _table(rows, head):
+    for r in _table(rows, head) if head is not None else []:
         if _num(r["#"]) is None:                # « aucun échange... »
             out["message"] = _text(r["Je cède"])
             continue
@@ -145,6 +150,22 @@ def moves(rows):
             "gap": _num(r.get("Écart perçu (%)")),
             "cats": [[n[:-len(" (pts)")], _num(v)] for n, v in r.items() if n.endswith(" (pts)")]})
     return out
+
+
+def moves(rows):
+    """Recherche de mouvements (moves_reco, au-dessus de la ligne de simulation)."""
+    from scripts.season.moves import SIM_ROW
+
+    return _moves(rows[:SIM_ROW - 1])
+
+
+def simulation(rows):
+    """Dernière simulation d'échange (moves_reco, à partir de SIM_ROW), avec l'avant / après de chaque équipe."""
+    from scripts.season.moves import SIM_ROW
+
+    rows = rows[SIM_ROW - 1:]
+    return {**_moves(rows), "teams": [[_text(r[0]).split(" : ", 1)[-1], _text(_get(r, 1))] for r in rows
+                                      if _text(_get(r, 0)).startswith("Team ")]}
 
 
 def free_agents(rows, gs):
@@ -176,7 +197,8 @@ def page(data):
     if template.count(MARK) != 1:
         raise ValueError(f"Repère {MARK} absent de {os.path.basename(TEMPLATE)}.")
     text = json.dumps(data, ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")
-    return template.replace(MARK, text.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029"))
+    text = text.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    return template.replace(MARK, MARK.replace("null", text))
 
 
 def chunks(html, stamp):
@@ -198,10 +220,11 @@ def _read(book, tab):
 
 def build(book, league, moment):
     gs = league.get("google_sheets") or {}
-    return {"updated": moment.strftime("%d/%m/%Y à %H:%M"),
+    reco = _read(book, gs.get("moves_reco_tab") or "moves_reco")
+    return {"updated": moment.strftime("%d/%m/%Y à %H:%M"), "built": moment.strftime("%Y%m%d%H%M%S"),
             "sheet": f"https://docs.google.com/spreadsheets/d/{load_bootstrap()['spreadsheet_id']}",
             "stats": list(STATS), **_season_data(_read(book, season_reco_tab(league))),
-            "search": moves(_read(book, gs.get("moves_reco_tab") or "moves_reco")),
+            "search": moves(reco), "sim": simulation(reco),
             "free": free_agents(_read(book, gs.get("projections_tab") or "bdd"), gs)}
 
 
