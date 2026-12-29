@@ -50,7 +50,7 @@ def league():
 def _tonight():
     def line(name, gain, verdict):
         row = [""] * len(tonight.HEADER)
-        for key, value in {"Joueur": name, "Match": "@ LAL", "Heure (Paris)": "02:00", "PTS": 12.5,
+        for key, value in {"Joueur": name, "Match": "@ LAL", "Heure (Paris)": "02:00", "PTS": 12.5, "3PM": 2.5, "FG%": 44.0,
                            "Gain du match (pts roto)": gain, "Verdict": verdict}.items():
             row[tonight.HEADER.index(key)] = value
         return row
@@ -67,11 +67,14 @@ def test_season_blocks_come_from_season_reco(league):
     mine = next(s for s in data["standings"] if s["manager"] == "Moi")
     assert [c["cat"] for c in data["categories"]] == ["PTS"]
     assert data["categories"][0]["points"] == pytest.approx(mine["points"], abs=0.1)
-    assert [p["name"] for p in data["roster"]] == ["A", "B"] and data["roster"][0]["lt"] == 5
+    assert [p["name"] for p in data["roster"]] == ["A", "B"]
+    assert all(isinstance(p[k], int) for p in data["roster"] for k in ("lt", "st")) and data["roster"][0]["st"] > 0
     assert data["teams"] == {"Moi": ["A", "B"], "Rival": ["C", "D"], "Autre": ["E", "F"]}
     evening = web.tonight(rows)
     assert [(p["name"], p["verdict"], p["gain"]) for p in evening["players"]] == [
         ("A", "Jouer", 0.04), ("B", "Garder le match", -0.1)]
+    assert dict(zip(web.CATS, evening["players"][0]["stats"])) == {
+        **dict.fromkeys(web.CATS), "FG%": 0.44, "3P": 2.5, "PTS": 12.5}
     assert evening["info"].startswith("Sans match") and evening["title"].startswith("matchs du 2026-10-31")
 
 
@@ -126,6 +129,38 @@ def test_free_agents_without_team_sorted_by_rank_per_game():
     assert [p[0] for p in free["lt"]] == ["Premier", "Second"] and [p[0] for p in free["st"]] == ["Court"]
     assert free["lt"][0][1 + web.STATS.index("PTS")] == 22.0
     assert web.free_agents([], {}) == {"lt": [], "st": []}
+
+
+def _bdd(*lines):
+    """Lignes de bdd : (équipe, phase, joueur, {stat par match})."""
+    head = ["Team Draft", "Team Season", "Phase"] + BDD_HEADER
+    names = [h.strip() for h in head]
+    rows = [head]
+    for team, phase, name, stats in lines:
+        row = [""] * len(head)
+        row[1:4] = team, phase, name
+        for key, value in stats.items():
+            row[names.index(key)] = value
+        rows.append(row)
+    return rows
+
+
+def test_nine_categories_are_weighted_by_games_like_board():
+    stats = web.projections(_bdd(
+        ("", "lt", "A", {"PTS": 20, "FG": 8, "FGA": 16, "TRB": 10}), ("", "st", "A", {"PTS": 10, "FG": 1, "FGA": 4}),
+        ("", "lt", "B", {"PTS": 5, "FG": 2, "FGA": 2}), ("", "season", "A", {"PTS": 99})), {})
+    line = dict(zip(web.CATS, web.weighted(stats, [("A", 30, 10)])))
+    assert line["PTS"] == 17.5 and line["REB"] == 7.5
+    assert line["FG%"] == pytest.approx((8 * 30 + 1 * 10) / (16 * 30 + 4 * 10)) and line["FT%"] is None
+    assert web.weighted(stats, [("A", 0, 0)]) is None and web.weighted(stats, [("Inconnu", 5, 5)]) is None
+
+    games = moves._games([("A", 40, 41, 10, 30), ("B", 40, 40, 0, 40), ("C", 0, 40, 0, 0)])
+    move = {"games": games}
+    web.add_stats({"season": {"roster": []}, "search": {"moves": [move]}, "sim": {"moves": []}}, stats)
+    assert [(g["name"], g["lt"], g["st"]) for g in move["got"]] == [
+        ("A", 30, 10), ("B", 40, 0), ("C", 0, 0), ("Ensemble", 70, 10)]
+    assert move["got"][2]["stats"] is None
+    assert move["got"][3]["stats"][-1] == pytest.approx((17.5 * 40 + 5 * 40) / 80)
 
 
 def test_page_embeds_data_without_closing_the_script():

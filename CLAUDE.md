@@ -49,6 +49,9 @@ dans la même pull request que le comportement.
     simulation à partir de la ligne 40 (`SIM_ROW`).
   - `season_reco` : « Ce soir » en ligne 6, hauteur fixe de 22 lignes (`BLOCK_ROWS`).
   - `bdd` : colonnes A et B (équipes) conservées, formules à droite des projections non touchées.
+  - `board` : bloc « Moves (manual) », managers B257 / U257, effectifs B258:B270 / U258:U270, joueurs B271:B274 /
+    U271:U274. La page web y écrit (`BOARD` dans `stbl_menu.gs`) ; `settings` (`Moves | Team 1` / `Team 2`) les lit
+    **par formule** : ne jamais y écrire de valeur.
 - **Nouvelle commande du menu** : la déclarer dans `scripts/run.py`, `stbl-run.yml` et `stbl_menu.gs`, avec le
   même libellé et dans le même ordre (un test le vérifie).
 - **La base n'est renvoyée sur Drive que si la commande a `write=True`.** `season_update` ne l'a pas : ce qu'elle
@@ -80,8 +83,10 @@ dans la même pull request que le comportement.
 - **Un seul lancement « Tout rafraîchir »** pour tout ce que lit `board`, et rafraîchissement du matin vers 10 h
   (Paris), à activer dans le menu (PR 101). Déclencheur Google : la planification GitHub a des heures de retard.
 - **`board` en page web, hébergée par Google** : application web Apps Script du classeur, accès « Moi uniquement ».
-  Python fabrique la page (PR 104), `doGet` l'affiche ; ses boutons lancent les mêmes commandes que le menu. Écartés : Streamlit (veille après 12 h, publique par
-  défaut avec un dépôt public) et Cloudflare (compte et boutons de lancement à part).
+  Python fabrique la page (PR 104), `doGet` l'affiche ; ses boutons lancent les mêmes commandes que le menu. Écartés :
+  Streamlit (veille après 12 h, publique par défaut avec un dépôt public) et Cloudflare (compte et boutons à part).
+- **Page web : 9 catégories partout**, ordre FG%, 3P, FT%, REB, AST, STL, BLK, TO, PTS, pondérées par les matchs
+  lt / st pour mon équipe et les joueurs reçus. La simulation part de `board`, pas de `settings`.
 
 ## En discussion, rien de décidé
 

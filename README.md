@@ -289,9 +289,15 @@ nouveau) et la dépose dans l'onglet masqué `web` ; la fonction `doGet` de `stb
 par « Tout rafraîchir », « Chercher des mouvements », « Simuler un mouvement » et « Saison : projections ». En cas d'échec, le lancement finit
 en « OK (avertissement) » et la page précédente reste. La page affiche les dates de ses données.
 
+Les 9 catégories sont toujours dans l'ordre FG%, 3P, FT%, REB, AST, STL, BLK, TO, PTS. Pour mon équipe et les joueurs
+reçus dans un mouvement, ce sont les stats par match de `bdd`, pondérées par les matchs alignés `lt` et `st`, comme dans `board`.
+
 Deux boutons lancent les commandes du menu, avec suivi à l'écran puis mise à jour de la page : **Tout rafraîchir**
-et **Simuler** (1 à 4 de mes joueurs contre 1 à 4 joueurs d'un manager, ou des joueurs libres affichés dans la page).
-Simuler remplace les joueurs de `Moves | Team 1` / `Team 2` dans `settings` ; si `Moves | Free agent sim | Player` est
+et **Simuler** (1 à 4 de mes joueurs contre 1 à 4 joueurs d'un manager).
+Simuler remplit le bloc « Moves (manual) » de `board` (managers en B257 et U257, joueurs en B271:B274 et U271:U274),
+que `settings` lit par formule (`Moves | Team 1` / `Team 2`) ; `settings` n'est jamais modifié. Un joueur absent de
+l'effectif affiché dans `board`, ou une formule de `settings` remplacée par une valeur, arrête la demande avec un message
+et remet `board` comme avant. Un joueur libre se simule depuis le classeur, pas depuis la page. Si `Moves | Free agent sim | Player` est
 rempli, `fa_sim` est recalculé aussi, comme depuis le menu. Un seul lancement à la fois : si « Tout rafraîchir »
 tourne déjà, la page le suit au lieu d'en ajouter un.
 
