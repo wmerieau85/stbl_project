@@ -21,8 +21,9 @@ main{padding-block:30px 56px}section[hidden]{display:none}
 th{font-weight:600;font-size:14px;color:var(--soft);text-align:right;padding:8px;border-bottom:2px solid var(--line);white-space:nowrap}
 td{text-align:right;padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child,.l{text-align:left!important}
 td:first-child{font-weight:600}tr.me{background:var(--zone)}
-.game{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,2.4fr) 130px;gap:4px 20px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+.game{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,2.6fr) 130px;gap:4px 20px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
 .game b{font-size:19px;display:block}.game small,.mv small{font-size:15px;color:var(--soft)}
+.nine{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));text-align:center;font-variant-numeric:tabular-nums;font-weight:600}.nine small{display:block;font-size:13px;font-weight:400}.d .scroll{flex-basis:100%}.last td{font-weight:600;border-top:2px solid var(--line)}td small{display:block;font-size:13px;font-weight:400;color:var(--soft)}
 .v{font-weight:600;text-align:center;border-radius:6px;padding:8px;background:var(--band);color:#fff}.v.k{background:var(--ball);color:#1b0a00}.v i{display:block;font-style:normal;font-size:14px;font-weight:500}
 .cat{display:grid;grid-template-columns:44px minmax(0,1fr) 210px;gap:14px;align-items:center;padding:7px 0}.bar{height:26px;background:var(--zone);border-radius:4px}.bar i{display:block;height:100%;background:var(--band);border-radius:4px;color:#fff;font:600 15px/26px Barlow,Arial;padding-left:8px}.bar i.lo{background:var(--ball);color:#1b0a00}
 .cat small{font-size:14px;color:var(--soft)}
@@ -40,10 +41,10 @@ h2+p{margin-bottom:18px}.sp{margin-top:40px}button:disabled{opacity:.55;cursor:d
 <div class="kp" id="kpi"></div><nav id="nav" aria-label="Vues"></nav></div></header>
 <main class="w"><p id="msg" role="status" hidden></p>
 <section id="v-soir"><h2 id="soir-title"></h2><p id="soir-help"></p><div id="games"></div><p id="soir-info" style="margin-top:16px"></p></section>
-<section id="v-equipe" hidden><h2>Mon équipe jusqu'à la fin de saison</h2><p>Valeur par match en z-scores. L'écart compare la forme récente au long terme.</p><div class="scroll"><table id="ros"></table></div></section>
-<section id="v-classement" hidden><h2>Où gagner des points</h2><p>Points roto projetés dans chaque catégorie, ce qu'il faut pour en gagner un et la marge avant d'en perdre un.</p><div id="cats"></div><h2 class="sp">Classement projeté</h2><p>Les points à date viennent des standings Yahoo.</p><div class="scroll"><table id="std"></table></div></section>
+<section id="v-equipe" hidden><h2>Mon équipe jusqu'à la fin de saison</h2><p>lt / st : matchs alignés prévus au long terme et à court terme. Stats par match, pondérées par ces matchs, comme dans board.</p><div class="scroll"><table id="ros"></table></div></section>
+<section id="v-classement" hidden><h2>Classement projeté</h2><p>Les points à date viennent des standings Yahoo.</p><div class="scroll"><table id="std"></table></div><h2 class="sp">Où gagner des points</h2><p>Points roto projetés dans chaque catégorie, ce qu'il faut pour en gagner un et la marge avant d'en perdre un.</p><div id="cats"></div></section>
 <section id="v-mouvements" hidden><h2>Mouvements proposés</h2><p id="mv-help"></p><div class="row"><label for="mg">Manager</label><select id="mg"></select></div><div id="mvs"></div></section>
-<section id="v-simuler" hidden><h2>Simuler un échange</h2><p>Coche 1 à 4 joueurs de chaque côté. Le calcul prend environ une minute et remplace les joueurs de Moves | Team 1 et Team 2 dans settings.</p>
+<section id="v-simuler" hidden><h2>Simuler un échange</h2><p>Coche 1 à 4 joueurs de chaque côté. Le calcul prend environ une minute. Le manager et les joueurs sont reportés dans board, bloc Moves (manual).</p>
 <div class="two"><fieldset><legend>Je cède</legend><div class="pick" id="give"></div></fieldset><fieldset><legend>Je reçois</legend><div class="row"><label for="who">De</label><select id="who"></select></div><div class="pick" id="get"></div></fieldset></div>
 <div class="row" style="margin-top:20px"><button id="sim">Simuler</button><span id="sim-why"></span></div>
 <h2 class="sp" id="sim-res" style="scroll-margin-top:90px">Dernière simulation</h2><p id="sim-help"></p><div id="sim-teams"></div><div id="sims"></div></section>
@@ -60,14 +61,16 @@ const day=x=>/^\d{4}-\d\d-\d\d$/.test(x)?x.split('-').reverse().join('/'):x;
 const none=x=>`<p>${e(x)}</p>`;
 const table=(id,head,rows,empty)=>{$(id).innerHTML=rows.length?'<thead><tr>'+head.map(h=>`<th>${e(h)}</th>`).join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody>':`<tbody><tr><td>${e(empty)}</td></tr></tbody>`};
 const row=(cells,me)=>`<tr${me?' class="me"':''}>`+cells.map(c=>`<td>${e(c)}</td>`).join('')+'</tr>';
+const val=(c,x)=>x==null?'':n(c.includes('%')?100*x:x);
+const nine=s=>D.cats.map((c,i)=>val(c,s?s[i]:null));
+const got=g=>g&&g.length?`<div class="scroll"><table><thead><tr>${['Je reçois','lt / st',...D.cats].map(h=>`<th>${e(h)}</th>`).join('')}</tr></thead><tbody>${g.map((r,i)=>`<tr${g.length>1&&i===g.length-1?' class="last"':''}>${[r.name,r.lt+' / '+r.st,...nine(r.stats)].map(c=>`<td>${e(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:'';
 const later='Pas encore calculé : lance STBL > Tout rafraîchir dans le classeur.';
 
 const V=[['soir','Ce soir'],['equipe','Mon équipe'],['classement','Classement'],['mouvements','Mouvements'],['simuler','Simuler'],['libres','Joueurs libres']];
 $('nav').innerHTML=V.map(v=>`<button data-v="${v[0]}">${v[1]}</button>`).join('');
 const show=k=>{V.forEach(v=>$('v-'+v[0]).hidden=v[0]!==k);document.querySelectorAll('nav button').forEach(b=>b.dataset.v===k?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))};
 $('nav').onclick=ev=>{const b=ev.target.closest('button');if(b)show(b.dataset.v)};show('soir');
-const move=(m,open)=>`<details class="mv"${open?' open':''}><summary><div><b>Je reçois ${e(m.get)}</b><small>Je cède ${e(m.give)}, avec ${e(m.manager)}</small></div><div class="n">${f(m.mine)}<small>moi</small></div><div class="n">${m.theirs==null?'':f(m.theirs)+`<small>${e(m.manager)}</small>`}</div></summary><div class="d">${m.cats.map(c=>`<span class="${c[1]<0?'neg':''}">${e(c[0])} ${f(c[1])}</span>`).join('')}<p>${m.status?e(m.status[0].toUpperCase()+m.status.slice(1))+'. ':''}Titre ${n(m.first)} %, podium ${n(m.podium)} %.${m.gap==null?'':` Écart de valeur perçue ${f(m.gap,1)} %.`} Matchs alignés : ${e(m.games)}.</p></div></details>`;
-const FREE='joueurs libres';
+const move=(m,open)=>`<details class="mv"${open?' open':''}><summary><div><b>Je reçois ${e(m.get)}</b><small>Je cède ${e(m.give)}, avec ${e(m.manager)}</small></div><div class="n">${f(m.mine)}<small>moi</small></div><div class="n">${m.theirs==null?'':f(m.theirs)+`<small>${e(m.manager)}</small>`}</div></summary><div class="d">${m.cats.map(c=>`<span class="${c[1]<0?'neg':''}">${e(c[0])} ${f(c[1])}</span>`).join('')}<p>${m.status?e(m.status[0].toUpperCase()+m.status.slice(1))+'. ':''}Titre ${n(m.first)} %, podium ${n(m.podium)} %.${m.gap==null?'':` Écart de valeur perçue ${f(m.gap,1)} %.`} ${m.got&&m.got.length?'':` Matchs alignés : ${e(m.games)}.`}</p>${got(m.got)}</div></details>`;
 const picked=id=>[...$(id).querySelectorAll('input:checked')].map(x=>x.value);
 let busy=false;
 
@@ -83,28 +86,28 @@ $('kpi').innerHTML=me?[[n(me.points),'points projetés'],[p(me.first),'chances d
 const go=T.players.filter(x=>x.verdict==='Jouer').length,keep=T.players.filter(x=>x.verdict==='Garder le match').length;
 $('soir-title').textContent=T.players.length?`${go} joueur${go>1?'s':''} à aligner, ${keep} match${keep>1?'s':''} à garder`:'Ce soir';
 $('soir-help').textContent=(T.title?T.title[0].toUpperCase()+T.title.slice(1)+'. ':'')+(T.players.length?'Gain en points roto : jouer ce match, comparé à le garder pour plus tard sous les plafonds de matchs. Heures de Paris.':'');
-$('games').innerHTML=T.players.map(g=>`<div class="game"><div><b>${e(g.name)}</b><small>${e(g.match)}, ${e(g.time)}</small></div><div class="st">${e(n(g.pts))} pts, ${e(n(g.reb))} reb, ${e(n(g.ast))} ast<br><small>${e(g.defense)}</small></div><div class="v ${g.verdict==='Jouer'?'':'k'}">${e(g.verdict==='Garder le match'?'Garder':g.verdict)}<i>${f(g.gain,3)} pt</i></div></div>`).join('');
+$('games').innerHTML=T.players.map(g=>`<div class="game"><div><b>${e(g.name)}</b><small>${e(g.match)}, ${e(g.time)}</small></div><div class="st"><div class="nine">${nine(g.stats).map((x,i)=>`<div><small>${e(D.cats[i])}</small>${e(x)}</div>`).join('')}</div><small>${e(g.defense)}</small></div><div class="v ${g.verdict==='Jouer'?'':'k'}">${e(g.verdict==='Garder le match'?'Garder':g.verdict)}<i>${f(g.gain,3)} pt</i></div></div>`).join('');
 $('soir-info').textContent=T.info;
 
-table('ros',['Joueur','Postes','NBA','Alignés / attendus','Valeur long terme','Court terme','Écart','Retour'],S.roster.map(r=>row([r.name,r.pos,r.nba,n(r.used)+' / '+n(r.expected),f(r.lt),f(r.st),f(r.gap),day(r.out)])),later);
+table('ros',['Joueur','lt / st',...D.cats,'Retour'],S.roster.map(r=>`<tr><td>${e(r.name)}<small>${e(r.pos)}, ${e(r.nba)}</small></td>`+[r.lt+' / '+r.st,...nine(r.stats),day(r.out)].map(c=>`<td>${e(c)}</td>`).join('')+'</tr>'),later);
 const pct=c=>c.cat.includes('%'),u=(c,x)=>x==null?'':pct(c)?n(100*x,2)+' pt':n(x,x<10?1:0),max=S.standings.length||1;
 $('cats').innerHTML=S.categories.map(c=>`<div class="cat"><b>${e(c.cat)}</b><div class="bar"><i class="${c.points<max/3?'lo':''}" style="width:${Math.max(8,Math.min(100,c.points/max*100))}%">${n(c.points)}</i></div><small>${c.gain==null?'Déjà premier':'+1 point : '+u(c,c.gain)+(c.cat==='TO'?' de moins':'')}${c.margin==null?'':'. Marge : '+u(c,c.margin)}</small></div>`).join('')||none(later);
 table('std',['Manager','Projeté','À date','Titre','Podium'],S.standings.map(s=>row([s.rank+'. '+s.manager,n(s.points),n(s.real),p(s.first),p(s.podium)],s.manager===S.me)),later);
 
-$('mv-help').textContent=(Q.search?Q.search[0].toUpperCase()+Q.search.slice(1)+'. ':'')+'Ouvre une ligne pour l\'effet par catégorie.';
+$('mv-help').textContent=(Q.search?Q.search[0].toUpperCase()+Q.search.slice(1)+'. ':'')+'Ouvre une ligne pour l\'effet par catégorie et les stats des joueurs reçus.';
 $('mg').innerHTML='<option value="">Tous</option>'+[...new Set(Q.moves.map(m=>m.manager))].sort().map(x=>`<option>${e(x)}</option>`).join('');
 const mv=()=>{const who=$('mg').value;$('mvs').innerHTML=Q.moves.filter(m=>!who||m.manager===who).map((m,i)=>move(m,!i)).join('')||none(Q.message||later)};
 $('mg').onchange=mv;mv();
 
-const fa=k=>{table('fa',['Joueur',...D.stats],D.free[k].map(r=>row([r[0],...r.slice(1).map((x,i)=>D.stats[i]==='G'?n(x,0):D.stats[i].includes('%')?n(x==null?x:100*x):n(x))])),later);['lt','st'].forEach(x=>$(x).setAttribute('aria-pressed',x===k))};
+const fa=k=>{table('fa',['Joueur','GP','MIN',...D.cats],D.free[k].map(r=>row([r[0],n(r[1],0),n(r[2]),...nine(r.slice(3))])),later);['lt','st'].forEach(x=>$(x).setAttribute('aria-pressed',x===k))};
 $('lt').onclick=()=>fa('lt');$('st').onclick=()=>fa('st');fa('lt');
 
 // simulation : joueurs cochés gardés quand la page se met à jour
 const boxes=(id,names)=>{const old=picked(id);$(id).innerHTML=names.map(x=>`<label><input type="checkbox" value="${e(x)}"${old.includes(x)?' checked':''}>${e(x)}</label>`).join('')||none(later)};
 const was=$('who').value;
-$('who').innerHTML=[...Object.keys(S.teams).filter(x=>x!==S.me).sort(),FREE].map(x=>`<option>${e(x)}</option>`).join('');
+$('who').innerHTML=Object.keys(S.teams).filter(x=>x!==S.me).sort().map(x=>`<option>${e(x)}</option>`).join('');
 if(was)$('who').value=was;
-const theirs=()=>boxes('get',$('who').value===FREE?[...new Set([...D.free.lt,...D.free.st].map(r=>r[0]))]:S.teams[$('who').value]||[]);
+const theirs=()=>boxes('get',S.teams[$('who').value]||[]);
 boxes('give',S.teams[S.me]||[]);theirs();
 $('who').onchange=()=>{theirs();check()};
 $('sim-help').textContent=X.moves.length?`Calculée le ${day(X.date)}. ${X.search}.`:'Aucune simulation pour le moment.';
@@ -149,6 +152,6 @@ const start=async(name,...a)=>{
   finally{busy=false;check()}};
 $('go').hidden=!live;
 $('go').onclick=()=>start('webRefresh');
-$('sim').onclick=()=>start('webSimulate',picked('give'),picked('get'));
+$('sim').onclick=()=>start('webSimulate',D.season.me,$('who').value,picked('give'),picked('get'));
 render();
 }</script></body></html>

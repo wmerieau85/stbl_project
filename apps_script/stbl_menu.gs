@@ -20,13 +20,19 @@ var GITHUB = {owner: 'wmerieau85', repo: 'stbl_project', workflow: 'stbl-run.yml
 var RUNS_TAB = 'runs';
 var SETTINGS_TAB = 'settings';
 var WEB_TAB = 'web';          // page web encodée en base64 (scripts/web.py)
+var BOARD_TAB = 'board';
+// bloc Moves (manual) de board : mon côté et l'autre manager (effectif = liste affichée sous le nom)
+var BOARD = {
+  mine: {manager: 'B257', roster: 'B258:B270', players: 'B271:B274'},
+  theirs: {manager: 'U257', roster: 'U258:U270', players: 'U271:U274'}
+};
 var MORNING_HOUR = 10;        // rafraîchissement du matin : 10 h, heure de Paris (Google : à 15 min près)
 var RUNS_HEADER = ['Clé', 'Demandé le', 'Menu', 'Statut', 'Début', 'Fin', 'Durée (s)', 'Log', 'Détail'];
 var TOKEN_PROPERTY = 'GITHUB_TOKEN';
 var WAIT_SECONDS = 330;       // suivi du traitement après le lancement (limite Apps Script : 6 minutes)
 var POLL_SECONDS = 5;         // relecture de la ligne de l'onglet runs
 var PROGRESS_SECONDS = 30;    // message « en cours » toutes les 30 s
-var TEAM_PLAYERS = 4;         // lignes Player 1 à 4 de Moves | Team 1 / Team 2
+var TEAM_PLAYERS = 4;         // joueurs par côté : 4 cases dans board, lignes Player 1 à 4 de settings
 var RUNNING_MINUTES = 20;     // au-delà, un lancement resté « en cours » n'en bloque plus un autre (page web)
 var NO_WAIT = ['draft_watch'];  // traitements continus : pas de suivi
 
@@ -219,15 +225,16 @@ function webRefresh() {
   return webLaunch_('season_all');
 }
 
-// écrit les joueurs dans Moves | Team 1 / Team 2 (onglet settings), puis lance « Simuler un mouvement »
-function webSimulate(give, get) {
-  var sides = {'Moves | Team 1': give, 'Moves | Team 2': get};
-  for (var name in sides) {
-    var list = sides[name];
-    if (!Array.isArray(list) || list.length < 1 || list.length > TEAM_PLAYERS ||
-        !list.every(function (p) { return typeof p === 'string' && p.trim() && !/^[=+]/.test(p); })) {
-      return {error: 'Choisis 1 à ' + TEAM_PLAYERS + ' joueurs de chaque côté.'};
-    }
+// écrit les deux managers et leurs joueurs dans board (bloc Moves (manual)), puis lance « Simuler un mouvement ».
+// settings n'est jamais modifié : ses lignes Moves | Team 1 / Team 2 lisent ces cellules par formule.
+function webSimulate(me, other, give, get) {
+  var sides = [{manager: me, players: give, at: BOARD.mine}, {manager: other, players: get, at: BOARD.theirs}];
+  var name = function (p) { return typeof p === 'string' && p.trim() && !/^[=+]/.test(p); };
+  if (!sides.every(function (s) {
+    return name(s.manager) && Array.isArray(s.players) && s.players.length > 0 && s.players.length <= TEAM_PLAYERS &&
+           s.players.every(name);
+  })) {
+    return {error: 'Choisis un manager et 1 à ' + TEAM_PLAYERS + ' joueurs de chaque côté.'};
   }
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) {
@@ -238,25 +245,88 @@ function webSimulate(give, get) {
     if (running) {
       return {error: running.label + ' est en cours : attends la fin avant de simuler.'};
     }
-    var sheet = SpreadsheetApp.getActive().getSheetByName(SETTINGS_TAB);
-    var rows = sheet.getDataRange().getValues();
-    var cells = [];
-    for (var section in sides) {
-      for (var n = 1; n <= TEAM_PLAYERS; n++) {
-        var row = settingRow_(rows, section, 'Player ' + n);
-        if (!row) {
-          return {error: section + ' | Player ' + n + ' absent de settings : lance STBL > Maintenance > ' +
-                         'Compléter settings.'};
-        }
-        cells.push([row, sides[section][n - 1] || '']);
-      }
+    var board = SpreadsheetApp.getActive().getSheetByName(BOARD_TAB);
+    if (!board) {
+      return {error: 'Onglet ' + BOARD_TAB + ' absent.'};
     }
-    cells.forEach(function (c) { sheet.getRange(c[0], 3).setValue(c[1]); });
-    SpreadsheetApp.flush();
+    var before = sides.map(function (s) {
+      return {manager: board.getRange(s.at.manager).getValue(), players: column_(board, s.at.players)};
+    });
+    var problem;
+    try {
+      problem = fillBoard_(board, sides);
+    } catch (e) {                       // liste déroulante de board qui refuse une valeur
+      problem = 'Écriture refusée dans ' + BOARD_TAB + ' : ' + e.message;
+    }
+    if (problem) {
+      try {
+        writeSides_(board, sides, before);
+      } catch (e) {
+        problem += ' Vérifie aussi le bloc Moves (manual) de ' + BOARD_TAB + ', pas entièrement remis en place.';
+      }
+      return {error: problem};
+    }
     return webStart_('season_simulate');
   } finally {
     lock.releaseLock();
   }
+}
+
+function column_(sheet, range) {
+  return sheet.getRange(range).getValues().map(function (r) { return String(r[0]).trim(); });
+}
+
+// managers d'abord : les listes déroulantes des joueurs suivent l'effectif affiché sous chaque manager
+function writeManagers_(board, sides, values) {
+  sides.forEach(function (s, i) {
+    board.getRange(s.at.players).clearContent();
+    board.getRange(s.at.manager).setValue(values[i].manager);
+  });
+  SpreadsheetApp.flush();
+}
+
+function writePlayers_(board, sides, values) {
+  sides.forEach(function (s, i) {
+    values[i].players.forEach(function (p, n) {
+      if (p) {
+        board.getRange(s.at.players).getCell(n + 1, 1).setValue(p);
+      }
+    });
+  });
+  SpreadsheetApp.flush();
+}
+
+function writeSides_(board, sides, values) {
+  writeManagers_(board, sides, values);
+  writePlayers_(board, sides, values);
+}
+
+// remplit board et vérifie que settings a suivi ; renvoie un message d'erreur, ou '' si tout est en place
+function fillBoard_(board, sides) {
+  writeManagers_(board, sides, sides);
+  for (var i = 0; i < sides.length; i++) {
+    var roster = column_(board, sides[i].at.roster);
+    for (var j = 0; j < sides[i].players.length; j++) {
+      if (roster.indexOf(sides[i].players[j]) < 0) {
+        return sides[i].players[j] + ' n\'est pas dans l\'effectif de ' + sides[i].manager + ' dans ' + BOARD_TAB +
+               ' : lance Tout rafraîchir.';
+      }
+    }
+  }
+  writePlayers_(board, sides, sides);
+  var rows = SpreadsheetApp.getActive().getSheetByName(SETTINGS_TAB).getDataRange().getValues();
+  for (var k = 0; k < sides.length; k++) {
+    for (var n = 0; n < TEAM_PLAYERS; n++) {
+      var section = 'Moves | Team ' + (k + 1);
+      var row = settingRow_(rows, section, 'Player ' + (n + 1));
+      if (!row || String(rows[row - 1][2]).trim() !== (sides[k].players[n] || '')) {
+        return 'settings ne lit plus ' + BOARD_TAB + ' : remets la formule =' + BOARD_TAB + '!' +
+               board.getRange(sides[k].at.players).getCell(n + 1, 1).getA1Notation() + ' sur la ligne ' + section +
+               ' | Player ' + (n + 1) + ', puis réessaie.';
+      }
+    }
+  }
+  return '';
 }
 
 // état d'un lancement (ligne de l'onglet runs), en texte : google.script.run refuse les dates

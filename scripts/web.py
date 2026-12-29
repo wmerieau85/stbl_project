@@ -3,8 +3,8 @@
     python -m scripts.web                # relit les onglets et réécrit l'onglet web
     python -m scripts.web --out page.html # écrit la page dans un fichier, sans toucher au classeur
 
-Aucun calcul : la page reprend season_reco (ce soir, effectifs, classement, catégories), moves_reco (recherche et
-simulation) et bdd (joueurs libres, même tri que board). Les tableaux sont retrouvés par leur titre et leurs en-têtes, pas par
+Pas de nouveau calcul : la page reprend season_reco (ce soir, effectifs, classement, catégories), moves_reco (recherche
+et simulation) et bdd (joueurs libres, même tri que board ; stats pondérées par les matchs lt / st, comme board). Les tableaux sont retrouvés par leur titre et leurs en-têtes, pas par
 leur position. L'onglet web (masqué) porte la page encodée en base64, en morceaux car une cellule est limitée à
 50 000 caractères : ligne 1 = date et longueur totale, puis un morceau par ligne (lus par doGet, stbl_menu.gs).
 Les boutons de la page (Tout rafraîchir, Simuler) appellent les fonctions web* de stbl_menu.gs, qui lancent les mêmes
@@ -16,6 +16,7 @@ import base64
 import json
 import logging
 import os
+import re
 import sys
 
 from scripts.cloud import WARNING_RC
@@ -28,7 +29,11 @@ CHUNK = 40000
 FREE_AGENTS = 10              # par phase, comme board
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_page.html")
 MARK = "/*DATA*/null/*END*/"
-STATS = ("G", "MIN", "PTS", "TRB", "AST", "3P", "STL", "BLK", "TO", "FG%", "FT%")
+CATS = ("FG%", "3P", "FT%", "REB", "AST", "STL", "BLK", "TO", "PTS")       # ordre voulu dans toute la page
+BDD_CATS = tuple({"REB": "TRB"}.get(c, c) for c in CATS)
+RATIOS = {"FG%": ("FG", "FGA"), "FT%": ("FT", "FTA")}
+STATS = ("G", "MIN") + BDD_CATS                                            # joueurs libres
+GAMES = re.compile(r"\s*(.+?) \d+/\d+ \(st (\d+) \+ lt (\d+)\),?")        # « Matchs alignés (reçus) » de moves_reco
 
 
 def _get(row, i):
@@ -97,9 +102,16 @@ def tonight(rows):
             continue
         out["players"].append({
             "name": line["Joueur"], "match": line["Match"], "time": line["Heure (Paris)"],
-            "defense": line["Défense adverse"], "pts": line["PTS"], "reb": line["REB"], "ast": line["AST"],
+            "defense": line["Défense adverse"],
+            "stats": [_tonight_stat(line, c) for c in CATS],
             "gain": _num(line["Gain du match (pts roto)"]), "verdict": line["Verdict"]})
     return out
+
+
+def _tonight_stat(line, cat):
+    """Stat du bloc « Ce soir » ; ses pourcentages sont en points (44.0), ceux de la page en fraction."""
+    value = _num(line["3PM" if cat == "3P" else cat])
+    return value / 100 if value is not None and cat in RATIOS else value
 
 
 def season(rows):
@@ -117,12 +129,67 @@ def season(rows):
         "categories": [{"cat": c["Catégorie"], "points": _num(mine.get(f"Pts {c['Catégorie']}")),
                         "gain": _num(c["Pour +1 pt"]), "margin": _num(c["Marge avant -1 pt"])}
                        for c in _block(rows, "Mes catégories (")],
-        "roster": [{"name": r["Joueur"], "pos": r["Postes"], "nba": r["NBA"], "used": _num(r["Matchs affectés total"]),
-                    "expected": _num(r["Matchs attendus total"]), "lt": _num(r["Valeur/match (lt)"]),
-                    "st": _num(r["Valeur/match (st)"]), "gap": _num(r["Écart st - lt"]),
+        "roster": [{"name": r["Joueur"], "pos": r["Postes"], "nba": r["NBA"],
+                    "lt": _games(r["Matchs affectés LT"]), "st": _games(r["Matchs affectés ST"]),
                     "out": r["Blessé jusqu'au"]} for r in _block(rows, "Mon effectif (")],
         "teams": _teams(rows),
     }
+
+
+def _games(value):
+    return int((_num(value) or 0) + 0.5)          # arrondi comme ARRONDI dans board
+
+
+def projections(rows, gs):
+    """{(phase, joueur): {stat par match}} de bdd, phases lt et st."""
+    from scripts import bdd
+
+    if not rows:
+        return {}
+    cols = bdd.layout(gs)
+    names = [_text(c) for c in rows[0]]
+    wanted = {*BDD_CATS, *(n for pair in RATIOS.values() for n in pair)}
+    index = {n: names.index(n) for n in wanted if n in names}               # 1re occurrence : stats par match
+    out = {}
+    for r in rows[1:]:
+        phase, name = _text(_get(r, cols["phase"])).lower(), _text(_get(r, cols["player"])).lower()
+        if name and phase in ("lt", "st"):
+            out.setdefault((phase, name), {n: _num(_get(r, i)) or 0 for n, i in index.items()})
+    return out
+
+
+def weighted(stats, players):
+    """Les 9 catégories de `players` ([(nom, matchs lt, matchs st)]) par match, pondérées par ces matchs : même calcul
+    que board. Les pourcentages viennent des tirs réussis et tentés. None sans match ni projection."""
+    parts = [(stats[phase, _text(name).lower()], games) for name, *both in players
+             for phase, games in zip(("lt", "st"), both) if games and (phase, _text(name).lower()) in stats]
+    total = sum(games for _, games in parts)
+    if not total:
+        return None
+
+    def mean(key):
+        return sum(line.get(key, 0) * games for line, games in parts) / total
+    out = []
+    for cat in BDD_CATS:
+        if cat in RATIOS:
+            made, tried = (mean(k) for k in RATIOS[cat])
+            out.append(made / tried if tried else None)
+        else:
+            out.append(mean(cat))
+    return out
+
+
+def add_stats(data, stats):
+    """Complète l'effectif et les mouvements avec les 9 catégories pondérées."""
+    for r in data["season"]["roster"]:
+        r["stats"] = weighted(stats, [(r["name"], r["lt"], r["st"])])
+    for m in data["search"]["moves"] + data["sim"]["moves"]:
+        got = [(name, int(lt), int(st)) for name, st, lt in GAMES.findall(_text(m["games"]))]
+        m["got"] = [{"name": g[0], "lt": g[1], "st": g[2], "stats": weighted(stats, [g])} for g in got]
+        if len(got) > 1:
+            m["got"].append({"name": "Ensemble", "lt": sum(g[1] for g in got), "st": sum(g[2] for g in got),
+                             "stats": weighted(stats, got)})
+    return data
 
 
 def _teams(rows):
@@ -221,11 +288,13 @@ def _read(book, tab):
 def build(book, league, moment):
     gs = league.get("google_sheets") or {}
     reco = _read(book, gs.get("moves_reco_tab") or "moves_reco")
-    return {"updated": moment.strftime("%d/%m/%Y à %H:%M"), "built": moment.strftime("%Y%m%d%H%M%S"),
+    bdd_rows = _read(book, gs.get("projections_tab") or "bdd")
+    data = {"updated": moment.strftime("%d/%m/%Y à %H:%M"), "built": moment.strftime("%Y%m%d%H%M%S"),
             "sheet": f"https://docs.google.com/spreadsheets/d/{load_bootstrap()['spreadsheet_id']}",
-            "stats": list(STATS), **_season_data(_read(book, season_reco_tab(league))),
+            "cats": list(CATS), **_season_data(_read(book, season_reco_tab(league))),
             "search": moves(reco), "sim": simulation(reco),
-            "free": free_agents(_read(book, gs.get("projections_tab") or "bdd"), gs)}
+            "free": free_agents(bdd_rows, gs)}
+    return add_stats(data, projections(bdd_rows, gs))
 
 
 def _season_data(rows):
