@@ -29,7 +29,7 @@ class Command:
     label: str
     steps: tuple          # arguments de python, une étape par tuple
     db: bool = True       # base nécessaire
-    write: bool = False   # base modifiée : renvoyée sur Drive
+    write: bool = False   # base modifiée par la première étape : renvoyée sur Drive
     imports: bool = False  # CSV des sources à copier depuis Drive
     history: bool = False  # history.sqlite téléchargé, puis renvoyé s'il a changé
 
@@ -50,13 +50,16 @@ COMMANDS = {
     "yahoo_rosters": Command("Yahoo > MàJ rosters", (_m("scripts.yahoo", "rosters"),)),
     "yahoo_stats": Command("Yahoo > Standings + Team Log", (_m("scripts.yahoo", "stats"),)),
     "season_update": Command("Saison > Projections", (_m("scripts.season", "update"),)),
-    "season_moves": Command("Saison > Optim Moves", (_m("scripts.season", "moves"),)),
-    "season_simulate": Command("Saison > Simuler un mouvement", (_m("scripts.season", "simulate"),)),
+    "season_moves": Command("Chercher des mouvements", (_m("scripts.season", "moves"),)),
+    "season_simulate": Command("Simuler un mouvement", (_m("scripts.season", "simulate"),)),
     "season_analysis": Command("Saison > Analyse draft / à date", (_m("scripts.season", "analysis"),),
                                history=True),
-    "season_all": Command("Saison > Tout mettre à jour", (_m("scripts.yahoo", "rosters"), _m("scripts.yahoo", "stats"),
-                                                          _m("scripts.season", "update"),
-                                                          _m("scripts.season", "moves"))),
+    # tout ce que lit l'onglet board, dans l'ordre des dépendances ; seule la première étape modifie la base
+    "season_all": Command("Tout rafraîchir", (("main.py", "--push-sheet"),
+                                              _m("scripts.yahoo", "rosters"), _m("scripts.yahoo", "stats"),
+                                              _m("scripts.season", "update"), _m("scripts.season", "moves"),
+                                              _m("scripts.season", "analysis")),
+                          write=True, imports=True, history=True),
     "history_snapshot": Command("Maintenance > Photo des sources", (_m("scripts.history", "daily"),),
                                 imports=True, history=True),
     "sources_accuracy": Command("Maintenance > Pertinence des sources", (_m("scripts.accuracy"),), history=True),
@@ -166,6 +169,7 @@ def execute(code, key=None, book=None, league=None, step_runner=run_step, drive_
     journal.update("en cours", start)
     env = dict(os.environ, **{cloud.RUNNER_ENV: "1", "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"})
     detail, warnings, rc, drive, before, before_history = [], [], 0, None, None, None
+    done = 0        # étapes terminées
     t0 = time.monotonic()
     try:
         if command.db:
@@ -181,11 +185,15 @@ def execute(code, key=None, book=None, league=None, step_runner=run_step, drive_
             if rc == cloud.WARNING_RC:     # terminé avec des avertissements (ex. une source) : on continue
                 warnings += [f"avertissement : python {' '.join(args)}"] + [t for t in tail if "WARNING" in t]
                 rc = 0
+                done += 1
                 continue
             if rc != 0:
                 detail = [f"échec de : python {' '.join(args)} (code {rc})"] + tail
                 break
-        if rc == 0 and command.write and drive is not None:
+            done += 1
+        # première étape réussie : bdd est déjà à jour dans le classeur, la base doit suivre même si une étape
+        # suivante (Yahoo, saison) échoue
+        if done and command.write and drive is not None:
             cloud.push_db(drive, before)
         if rc == 0 and command.history and drive is not None:
             cloud.push_history(drive, before_history)

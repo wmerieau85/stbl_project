@@ -72,7 +72,7 @@ jouer que de places de titulaire.
 
 ### Défense contre chaque poste (dvp)
 
-Saison > Projections écrit aussi l'onglet `dvp` : ce que chaque équipe concède par match aux joueurs de
+Saison : projections écrit aussi l'onglet `dvp` : ce que chaque équipe concède par match aux joueurs de
 chaque poste (G, F, C), calculé depuis les feuilles de match ESPN (sans clé ni compte) :
 
 - par poste, une ligne « Moyenne ligue » puis chaque équipe, chacune sur 3 lignes : `Tous` (saison
@@ -97,7 +97,7 @@ match déjà dans `dvp_games` mais absent de `game_logs` est relu (le premier la
 Réglages de la section `Moves | Free agent sim` de l'onglet settings : `Player` (joueur libre),
 `Minutes` (temps de jeu supposé par match ; vide = sa moyenne des 30 derniers jours), `Until` (rôle tenu
 jusqu'à cette date AAAA-MM-JJ ; vide = fin de saison), `Drop` (mon joueur à lâcher ; vide = les 3 meilleurs
-choix parmi mes joueurs hors IL). Lancé par Saison > Simuler un mouvement quand `Player` est renseigné
+choix parmi mes joueurs hors IL). Lancé par STBL > Simuler un mouvement quand `Player` est renseigné
 (avec ou sans `Moves | Team 1 / 2`, simulés aussi s'ils sont remplis). Un joueur déjà dans mon effectif
 est accepté : personne n'est lâché, ses gains sont comparés à sa projection actuelle (un joueur d'un autre
 manager est refusé). L'onglet `fa_sim` montre :
@@ -113,10 +113,10 @@ manager est refusé). L'onglet `fa_sim` montre :
 
 ### Simulation de mouvements (moves_reco)
 
-`python -m scripts.season moves` (menu Saison > Optim Moves ; option `--no-sheet` : console +
+`python -m scripts.season moves` (menu STBL > Chercher des mouvements ; option `--no-sheet` : console +
 `exports/moves_reco_<saison>.csv`) : recherches, lignes 1 à 39 de l'onglet.
 
-`python -m scripts.season simulate` (menu Saison > Simuler un mouvement ; export
+`python -m scripts.season simulate` (menu STBL > Simuler un mouvement ; export
 `exports/moves_simulation_<saison>.csv`) : un mouvement précis, saisi dans l'onglet settings :
 
 | Ligne | Colonne 2 | Colonne 3 |
@@ -127,7 +127,7 @@ manager est refusé). L'onglet `fa_sim` montre :
 Le manager de chaque côté est retrouvé d'après ses joueurs ; échange déséquilibré possible (2 contre 1...,
 place dans l'effectif non vérifiée). Les deux effectifs sont modifiés : mon lineup est réoptimisé si mon
 équipe est concernée, une autre équipe garde son lineup standard (taux d'alignement). Résultat dans
-`moves_reco` **à partir de la ligne 40** (Optim Moves n'écrit que les lignes 1 à 39, Simuler un mouvement
+`moves_reco` **à partir de la ligne 40** (Chercher des mouvements n'écrit que les lignes 1 à 39, Simuler un mouvement
 que les lignes 40 et suivantes : les deux blocs cohabitent) : 8 lignes d'informations (mouvement, points
 et rang de chaque équipe avant / après), en-tête en ligne 48 et le mouvement en ligne 49, dans les mêmes
 colonnes que les recherches, du point de vue de Team 1 (« moi » = Team 1, « partenaire » = Team 2 ;
@@ -223,7 +223,7 @@ Anciens types toujours acceptés : `manager` (= `trade` avec joueurs), `auto` (r
 
 ### Analyse draft -> saison à date (season_analysis)
 
-`python -m scripts.season analysis` (menu Saison > Analyse draft / à date ; export
+`python -m scripts.season analysis` (menu STBL > Étape par étape > Saison : analyse draft / à date ; export
 `exports/season_analysis_<saison>.csv`). Pour chaque équipe, chemin en points roto de `draft_reco` aux
 standings Yahoo, par étapes qui s'additionnent :
 
