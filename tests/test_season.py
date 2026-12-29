@@ -30,6 +30,23 @@ def test_caps_give_games_to_best_player_first():
     assert team.used["C"] == 12
 
 
+def test_actual_attempts_do_not_depend_on_caps():
+    """Tirs déjà tentés = matchs réels x tentatives par match, même si l'effectif dépasse les plafonds."""
+    names = ("Center One", "Center Two", "Center Three")
+    players = [_player(i, n, 10, 5.0 - i) for i, n in enumerate(names, 1)]
+    for p in players:
+        p.per_game[STATS.index("fga")], p.per_game[STATS.index("fta")] = 10.0, 4.0
+    standing = {"stats": {"gp": 20, "fgp": 0.5, "ftp": 0.75}}
+    for cap in (30, 10):          # sans match perdu, puis 20 matchs perdus faute de plafond
+        roster = {"players": [{"player": n, "nba_team": "DEN", "positions": "C", "slot": "C"} for n in names],
+                  "games": {"C": {"remaining": cap}}}
+        team = project_team("Moi", "Equipe", roster, standing, Pool(players), None, _games(10),
+                            date(2026, 10, 31), 15, LEAGUE)
+        assert team.used["C"] == cap
+        assert np.isclose(team.actual[STATS.index("fga")], 200) and np.isclose(team.actual[STATS.index("fgm")], 100)
+        assert np.isclose(team.actual[STATS.index("fta")], 80) and np.isclose(team.actual[STATS.index("ftm")], 60)
+
+
 def _rivals(values, cat="pts"):
     rivals = []
     for i, value in enumerate(values):

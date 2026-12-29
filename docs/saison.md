@@ -37,8 +37,8 @@ Sans projections lt, la phase draft est utilisée. Effectifs : Yahoo par défaut
 matchs sont alors ceux de la saison complète (82 x postes).
 
 Limites : les tentatives de tirs réelles (FGA, FTA) ne sont pas publiées par Yahoo et sont
-estimées ; l'alignement jour par jour (plus de joueurs que de postes certains soirs) sera traité
-par le module rotation.
+estimées (matchs réels x tentatives projetées par match aligné) ; l'alignement jour par jour (plus
+de joueurs que de postes certains soirs) sera traité par le module rotation.
 
 ### Mise en forme des onglets
 
