@@ -74,20 +74,22 @@ dans la même pull request que le comportement.
   robots : ne pas y revenir.
 - **Analyse draft / à date** : part de la rotation `GP draft` de `bdd`, pour retrouver le total de `board` (PR 85).
 
+- **Un seul lancement « Tout rafraîchir »** pour tout ce que lit `board`, et rafraîchissement du matin vers 10 h
+  (Paris), à activer dans le menu (PR 101). Déclencheur Google : la planification GitHub a des heures de retard.
+
 ## En discussion, rien de décidé
 
 État au 29 décembre 2026. Ne pas coder ces points sans accord ; retirer d'ici ceux qui sont tranchés.
 
 Constat de l'utilisateur : `board` contient toutes les informations utiles, mais il y a trop d'onglets et de
-calculs à lancer. Plan d'allègement proposé par Claude :
+calculs à lancer. Le lancement unique est fait (PR 101) ; suite du plan d'allègement proposé par Claude :
 
-1. un seul lancement « Tout rafraîchir », avec un rafraîchissement du matin en option (PR 101, à relire) ;
-2. ne laisser visibles que `board` et `settings` ; masquer les autres onglets sans les supprimer ;
-3. reprendre `board` en page web, en gardant le moteur Python et `settings`.
+1. ne laisser visibles que `board` et `settings` ; masquer les autres onglets sans les supprimer ;
+2. reprendre `board` en page web, en gardant le moteur Python et `settings`.
 
 Autres idées proposées, restées sans réponse :
 
-- « Optim Moves » avec un seul manager visé : montrer les meilleurs échanges au lieu de « aucun » ;
+- « Chercher des mouvements » avec un seul manager visé : montrer les meilleurs échanges au lieu de « aucun » ;
 - décote des joueurs qui reviennent d'une longue blessure dans la valeur d'échange ;
 - liste « Opportunités » : joueurs libres dont le temps de jeu vient de monter, avec le retour prévu du blessé
   qu'ils remplacent.

@@ -15,7 +15,7 @@
 var GITHUB = {owner: 'wmerieau85', repo: 'stbl_project', workflow: 'stbl-run.yml', ref: 'main'};
 var RUNS_TAB = 'runs';
 var SETTINGS_TAB = 'settings';
-var MORNING_HOUR = 8;         // rafraîchissement du matin : entre 8 h et 9 h, heure de Paris
+var MORNING_HOUR = 10;        // rafraîchissement du matin : 10 h, heure de Paris (Google : à 15 min près)
 var RUNS_HEADER = ['Clé', 'Demandé le', 'Menu', 'Statut', 'Début', 'Fin', 'Durée (s)', 'Log', 'Détail'];
 var TOKEN_PROPERTY = 'GITHUB_TOKEN';
 var WAIT_SECONDS = 330;       // suivi du traitement après le lancement (limite Apps Script : 6 minutes)
@@ -213,10 +213,10 @@ function removeMorning_() {
 
 function enableMorning() {
   removeMorning_();                   // jamais deux déclencheurs
-  ScriptApp.newTrigger('morningRefresh').timeBased().everyDays(1).atHour(MORNING_HOUR)
+  ScriptApp.newTrigger('morningRefresh').timeBased().everyDays(1).atHour(MORNING_HOUR).nearMinute(0)
     .inTimezone('Europe/Paris').create();
-  SpreadsheetApp.getUi().alert('« ' + LABELS.season_all + ' » se lancera chaque matin entre ' + MORNING_HOUR + ' h et ' +
-                               (MORNING_HOUR + 1) + ' h (étape ros seulement).');
+  SpreadsheetApp.getUi().alert('« ' + LABELS.season_all + ' » se lancera chaque matin vers ' + MORNING_HOUR +
+                               ' h, à 15 min près (étape ros seulement).');
 }
 
 function disableMorning() {

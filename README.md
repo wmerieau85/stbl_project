@@ -244,7 +244,7 @@ sont acceptés (`python -m scripts.run --list` les affiche avec leurs commandes)
 renvoyée sur Drive dès que les projections sont à jour).
 
 **Rafraîchissement du matin** : STBL > Maintenance > Activer le rafraîchissement du matin crée un déclencheur
-Google qui lance « Tout rafraîchir » chaque jour entre 8 h et 9 h (heure de Paris), seulement si
+Google qui lance « Tout rafraîchir » chaque jour vers 10 h (heure de Paris, à 15 min près), seulement si
 `Actual Phase` = `ros`. Rien ne tourne tant qu'il n'est pas activé ; « Désactiver » le supprime. Google plutôt
 que la planification GitHub, qui démarre souvent avec plusieurs heures de retard.
 
