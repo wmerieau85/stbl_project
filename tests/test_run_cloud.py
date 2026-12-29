@@ -173,11 +173,11 @@ def _refresh(monkeypatch, results):
 
 
 def test_refresh_all_runs_every_step_in_dependency_order(monkeypatch):
-    rc, calls = _refresh(monkeypatch, [cloud.WARNING_RC, 0, 0, 0, 0, 0])   # une source en échec : on continue
+    rc, calls = _refresh(monkeypatch, [cloud.WARNING_RC, 0, 0, 0, 0, 0, 0])   # une source en échec : on continue
     assert rc == 0
     assert calls == ["pull_db", "pull_imports", "main.py --push-sheet", "-m scripts.yahoo rosters",
                      "-m scripts.yahoo stats", "-m scripts.season update", "-m scripts.season moves",
-                     "-m scripts.season analysis", ("push_db", "md5"), "push_history"]
+                     "-m scripts.web", "-m scripts.season analysis", ("push_db", "md5"), "push_history"]
 
 
 def test_refresh_all_keeps_new_projections_when_a_later_step_fails(monkeypatch):
@@ -192,7 +192,7 @@ def test_read_only_and_no_db_commands(monkeypatch):
     _patch_cloud(monkeypatch, calls)
     ok = lambda a, e: (calls.append(a), (0, []))[1]
     assert run.execute("season_moves", "k", None, LEAGUE, step_runner=ok, drive_factory=FakeDrive) == 0
-    assert calls == ["pull_db", ("-m", "scripts.season", "moves")]
+    assert calls == ["pull_db", ("-m", "scripts.season", "moves"), ("-m", "scripts.web")]
     calls.clear()
     assert run.execute("settings_check", "k", None, {}, step_runner=ok, drive_factory=FakeDrive) == 0
     assert calls == [("-m", "scripts.config_sheet", "check")]
