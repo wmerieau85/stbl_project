@@ -156,10 +156,35 @@ def test_execute_syncs_db_around_steps(monkeypatch):
 def test_execute_stops_at_failed_step_and_keeps_drive_db(monkeypatch):
     calls = []
     _patch_cloud(monkeypatch, calls)
-    steps = iter([(0, []), (1, ["ERROR boom"])])
-    assert run.execute("season_all", "k", None, LEAGUE, step_runner=lambda a, e: (calls.append(a), next(steps))[1],
-                       drive_factory=FakeDrive) == 1
-    assert calls == ["pull_db", ("-m", "scripts.yahoo", "rosters"), ("-m", "scripts.yahoo", "stats")]
+    assert run.execute("projections_update", "k", None, LEAGUE, drive_factory=FakeDrive,
+                       step_runner=lambda a, e: (calls.append(a), (1, ["ERROR boom"]))[1]) == 1
+    assert calls == ["pull_db", "pull_imports", ("main.py", "--push-sheet")]
+
+
+def _refresh(monkeypatch, results):
+    """Lance « Tout rafraîchir » avec les codes retour donnés ; renvoie (code, appels)."""
+    calls, codes = [], iter(results)
+    _patch_cloud(monkeypatch, calls)
+    monkeypatch.setattr(cloud, "pull_history", lambda d: "h0")
+    monkeypatch.setattr(cloud, "push_history", lambda d, before: calls.append("push_history") or False)
+    rc = run.execute("season_all", "k", None, LEAGUE, drive_factory=FakeDrive,
+                     step_runner=lambda a, e: (calls.append(" ".join(a)), (next(codes), []))[1])
+    return rc, calls
+
+
+def test_refresh_all_runs_every_step_in_dependency_order(monkeypatch):
+    rc, calls = _refresh(monkeypatch, [cloud.WARNING_RC, 0, 0, 0, 0, 0])   # une source en échec : on continue
+    assert rc == 0
+    assert calls == ["pull_db", "pull_imports", "main.py --push-sheet", "-m scripts.yahoo rosters",
+                     "-m scripts.yahoo stats", "-m scripts.season update", "-m scripts.season moves",
+                     "-m scripts.season analysis", ("push_db", "md5"), "push_history"]
+
+
+def test_refresh_all_keeps_new_projections_when_a_later_step_fails(monkeypatch):
+    rc, calls = _refresh(monkeypatch, [0, 1])
+    assert rc == 1 and calls[-2:] == ["-m scripts.yahoo rosters", ("push_db", "md5")]
+    rc, calls = _refresh(monkeypatch, [1])          # projections en échec : base Drive intacte
+    assert rc == 1 and calls == ["pull_db", "pull_imports", "main.py --push-sheet"]
 
 
 def test_read_only_and_no_db_commands(monkeypatch):

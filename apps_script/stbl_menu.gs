@@ -14,6 +14,8 @@
 
 var GITHUB = {owner: 'wmerieau85', repo: 'stbl_project', workflow: 'stbl-run.yml', ref: 'main'};
 var RUNS_TAB = 'runs';
+var SETTINGS_TAB = 'settings';
+var MORNING_HOUR = 10;        // rafraîchissement du matin : 10 h, heure de Paris (Google : à 15 min près)
 var RUNS_HEADER = ['Clé', 'Demandé le', 'Menu', 'Statut', 'Début', 'Fin', 'Durée (s)', 'Log', 'Détail'];
 var TOKEN_PROPERTY = 'GITHUB_TOKEN';
 var WAIT_SECONDS = 330;       // suivi du traitement après le lancement (limite Apps Script : 6 minutes)
@@ -33,10 +35,10 @@ var LABELS = {
   yahoo_rosters: 'Yahoo > MàJ rosters',
   yahoo_stats: 'Yahoo > Standings + Team Log',
   season_update: 'Saison > Projections',
-  season_moves: 'Saison > Optim Moves',
-  season_simulate: 'Saison > Simuler un mouvement',
+  season_moves: 'Chercher des mouvements',
+  season_simulate: 'Simuler un mouvement',
   season_analysis: 'Saison > Analyse draft / à date',
-  season_all: 'Saison > Tout mettre à jour',
+  season_all: 'Tout rafraîchir',
   history_snapshot: 'Maintenance > Photo des sources',
   sources_accuracy: 'Maintenance > Pertinence des sources',
   settings_check: 'Maintenance > Contrôle settings',
@@ -46,9 +48,17 @@ var LABELS = {
 function onOpen() {
   var ui = SpreadsheetApp.getUi();
   ui.createMenu('STBL')
-    .addSubMenu(ui.createMenu('Projections')
-      .addItem('Mise à jour', 'run_projections_update')
-      .addItem('Recalcul seul', 'run_projections_recalc'))
+    .addItem('Tout rafraîchir', 'run_season_all')
+    .addItem('Chercher des mouvements', 'run_season_moves')
+    .addItem('Simuler un mouvement', 'run_season_simulate')
+    .addSeparator()
+    .addSubMenu(ui.createMenu('Étape par étape')
+      .addItem('Projections : mise à jour', 'run_projections_update')
+      .addItem('Projections : recalcul seul', 'run_projections_recalc')
+      .addItem('Yahoo : rosters', 'run_yahoo_rosters')
+      .addItem('Yahoo : standings + Team Log', 'run_yahoo_stats')
+      .addItem('Saison : projections', 'run_season_update')
+      .addItem('Saison : analyse draft / à date', 'run_season_analysis'))
     .addSubMenu(ui.createMenu('Draft')
       .addItem('Tirage lottery', 'run_lottery_draw')
       .addItem('Reco', 'run_draft_reco')
@@ -57,15 +67,6 @@ function onOpen() {
       .addSeparator()
       .addItem('Yahoo Draft', 'run_yahoo_draft')
       .addItem('Yahoo Rankings', 'run_yahoo_rankings'))
-    .addSubMenu(ui.createMenu('Yahoo')
-      .addItem('MàJ rosters', 'run_yahoo_rosters')
-      .addItem('Standings + Team Log', 'run_yahoo_stats'))
-    .addSubMenu(ui.createMenu('Saison')
-      .addItem('Projections', 'run_season_update')
-      .addItem('Optim Moves', 'run_season_moves')
-      .addItem('Simuler un mouvement', 'run_season_simulate')
-      .addItem('Analyse draft / à date', 'run_season_analysis')
-      .addItem('Tout mettre à jour', 'run_season_all'))
     .addSubMenu(ui.createMenu('Maintenance')
       .addItem('Contrôle settings', 'run_settings_check')
       .addItem('Compléter settings', 'run_settings_complete')
@@ -73,6 +74,8 @@ function onOpen() {
       .addItem('Pertinence des sources', 'run_sources_accuracy')
       .addItem('Dernier lancement', 'lastRun')
       .addSeparator()
+      .addItem('Activer le rafraîchissement du matin', 'enableMorning')
+      .addItem('Désactiver le rafraîchissement du matin', 'disableMorning')
       .addItem('Configurer le jeton GitHub', 'configureToken'))
     .addToUi();
 }
@@ -145,35 +148,80 @@ function now_(format) {
   return Utilities.formatDate(new Date(), 'Europe/Paris', format || 'yyyy-MM-dd HH:mm:ss');
 }
 
-function launch_(code) {
-  var label = LABELS[code];
+// ajoute la ligne du journal et demande le traitement à GitHub ; sans fenêtre (utilisable par un déclencheur)
+function dispatch_(code) {
   var key = now_('yyyyMMdd-HHmmss') + '-' + code;
   var sheet = runsSheet_();
   var row = sheet.getLastRow() + 1;
-  sheet.getRange(row, 1, 1, 4).setValues([[key, now_(), label, 'demandé']]);
-  var result;
+  sheet.getRange(row, 1, 1, 4).setValues([[key, now_(), LABELS[code], 'demandé']]);
+  var error = '';
   try {
-    result = github_('post', '/actions/workflows/' + GITHUB.workflow + '/dispatches',
-                     {ref: GITHUB.ref, inputs: {command: code, key: key}});
-  } catch (e) {
-    sheet.getRange(row, 4).setValue('refusé');
-    sheet.getRange(row, 9).setValue(String(e.message || e));
-    SpreadsheetApp.getUi().alert(String(e.message || e));
-    return;
-  }
-  if (result.code === 204) {
-    if (NO_WAIT.indexOf(code) >= 0) {
-      SpreadsheetApp.getActive().toast(label + ' : lancé (suivi dans l\'onglet ' + RUNS_TAB + ').', 'STBL', 8);
-    } else {
-      SpreadsheetApp.getActive().toast(label + ' : lancé, je te préviens quand c\'est fini.', 'STBL', 8);
-      wait_(sheet, row, key, label);
+    var result = github_('post', '/actions/workflows/' + GITHUB.workflow + '/dispatches',
+                         {ref: GITHUB.ref, inputs: {command: code, key: key}});
+    if (result.code !== 204) {
+      error = 'GitHub a refusé le lancement (' + result.code + ') : ' + (result.body.message || '');
     }
-  } else {
-    var message = 'GitHub a refusé le lancement (' + result.code + ') : ' + (result.body.message || '');
-    sheet.getRange(row, 4).setValue('refusé');
-    sheet.getRange(row, 9).setValue(message);
-    SpreadsheetApp.getUi().alert(message);
+  } catch (e) {
+    error = String(e.message || e);
   }
+  if (error) {
+    sheet.getRange(row, 4).setValue('refusé');
+    sheet.getRange(row, 9).setValue(error);
+  }
+  return {sheet: sheet, row: row, key: key, error: error};
+}
+
+function launch_(code) {
+  var label = LABELS[code];
+  var run = dispatch_(code);
+  if (run.error) {
+    SpreadsheetApp.getUi().alert(run.error);
+  } else if (NO_WAIT.indexOf(code) >= 0) {
+    SpreadsheetApp.getActive().toast(label + ' : lancé (suivi dans l\'onglet ' + RUNS_TAB + ').', 'STBL', 8);
+  } else {
+    SpreadsheetApp.getActive().toast(label + ' : lancé, je te préviens quand c\'est fini.', 'STBL', 8);
+    wait_(run.sheet, run.row, run.key, label);
+  }
+}
+
+// --- rafraîchissement du matin : déclencheur Google, plus ponctuel que les tâches planifiées de GitHub
+
+function morningRefresh() {
+  if (activePhase_() === 'ros') {     // hors saison (étape draft) : rien à rafraîchir
+    dispatch_('season_all');
+  }
+}
+
+function activePhase_() {
+  var sheet = SpreadsheetApp.getActive().getSheetByName(SETTINGS_TAB);
+  var rows = sheet ? sheet.getDataRange().getValues() : [];
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i][1]).trim() === 'Actual Phase') {
+      return String(rows[i][2]).trim().toLowerCase();
+    }
+  }
+  return '';
+}
+
+function removeMorning_() {
+  ScriptApp.getProjectTriggers().forEach(function (trigger) {
+    if (trigger.getHandlerFunction() === 'morningRefresh') {
+      ScriptApp.deleteTrigger(trigger);
+    }
+  });
+}
+
+function enableMorning() {
+  removeMorning_();                   // jamais deux déclencheurs
+  ScriptApp.newTrigger('morningRefresh').timeBased().everyDays(1).atHour(MORNING_HOUR).nearMinute(0)
+    .inTimezone('Europe/Paris').create();
+  SpreadsheetApp.getUi().alert('« ' + LABELS.season_all + ' » se lancera chaque matin vers ' + MORNING_HOUR +
+                               ' h, à 15 min près (étape ros seulement).');
+}
+
+function disableMorning() {
+  removeMorning_();
+  SpreadsheetApp.getUi().alert('Rafraîchissement du matin désactivé.');
 }
 
 // suit la ligne `row` de l'onglet runs jusqu'à OK / erreur (ou WAIT_SECONDS) et affiche le résultat

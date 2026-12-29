@@ -225,18 +225,28 @@ sont acceptés (`python -m scripts.run --list` les affiche avec leurs commandes)
 
 | Menu | Code | Commande |
 |---|---|---|
-| Projections > Mise à jour | `projections_update` | `python main.py --push-sheet` (CSV des sources copiés depuis Drive) |
-| Projections > Recalcul seul | `projections_recalc` | `python main.py --skip-import --push-sheet` |
+| **Tout rafraîchir** | `season_all` | tout ce que lit `board`, en un lancement : projections des sites, rosters, standings + Team Log, projections de saison, recherche de mouvements, analyse draft / à date |
+| **Chercher des mouvements** | `season_moves` | `python -m scripts.season moves` |
+| **Simuler un mouvement** | `season_simulate` | `scripts.season simulate` : échange saisi dans `Moves | Team 1` / `Team 2` (ou joueurs libres), bloc de `moves_reco` à partir de la ligne 40 ; joueur libre de `Moves | Free agent sim` : onglet `fa_sim` |
+| Étape par étape > Projections : mise à jour | `projections_update` | `python main.py --push-sheet` (CSV des sources copiés depuis Drive) |
+| Étape par étape > Projections : recalcul seul | `projections_recalc` | `python main.py --skip-import --push-sheet` |
+| Étape par étape > Yahoo : rosters / standings + Team Log | `yahoo_rosters` / `yahoo_stats` | `scripts.yahoo rosters` / `stats` (standings, Team Log et transactions de la saison : add / drop / échanges, bloc en BJ de l'onglet `yahoo`) |
+| Étape par étape > Saison : projections | `season_update` | `scripts.season update` (+ onglets `dvp` / `dvp_games` / `game_logs`, bloc « Ce soir » en haut de `season_reco`) |
+| Étape par étape > Saison : analyse draft / à date | `season_analysis` | `scripts.season analysis` : onglet `season_analysis`, écart entre les totaux de draft (rotation `GP draft` de `bdd`, comme `board`) et les standings Yahoo à date, par axe (calendrier, blessures, régime, rotation, échanges, joueurs libres), par joueur et bilan de chaque transaction |
 | Draft > Tirage lottery / Reco / Watch | `lottery_draw` / `draft_reco` / `draft_watch` | `scripts.lottery --draw` / `scripts.draft reco` / `scripts.draft watch` (5 h max, « Arrêter le watch ») |
 | Draft > Yahoo Draft / Yahoo Rankings | `yahoo_draft` / `yahoo_rankings` | `scripts.yahoo draft` / `rankings` |
-| Yahoo > MàJ rosters / Standings + Team Log | `yahoo_rosters` / `yahoo_stats` | `scripts.yahoo rosters` / `stats` (standings, Team Log et transactions de la saison : add / drop / échanges, bloc en BJ de l'onglet `yahoo`) |
-| Saison > Projections / Optim Moves / Tout mettre à jour | `season_update` / `season_moves` / `season_all` | `scripts.season update` (+ onglets `dvp` / `dvp_games` / `game_logs`, bloc « Ce soir » en haut de `season_reco`) / `moves` / rosters + stats + update + moves |
-| Saison > Analyse draft / à date | `season_analysis` | `scripts.season analysis` : onglet `season_analysis`, écart entre les totaux de draft (rotation `GP draft` de `bdd`, comme `board`) et les standings Yahoo à date, par axe (calendrier, blessures, régime, rotation, échanges, joueurs libres), par joueur et bilan de chaque transaction |
-| Saison > Simuler un mouvement | `season_simulate` | `scripts.season simulate` : échange saisi dans `Moves | Team 1` / `Team 2` (ou joueurs libres), bloc de `moves_reco` à partir de la ligne 40 ; joueur libre de `Moves | Free agent sim` : onglet `fa_sim` |
 | Maintenance > Contrôle settings | `settings_check` | `scripts.config_sheet check` (liste aussi les paramètres absents) |
 | Maintenance > Compléter settings | `settings_complete` | `scripts.config_sheet complete` : ajoute les paramètres absents de l'onglet (valeur en vigueur + aide) à la fin de leur section, hors paramètres avancés ; liste les paramètres avancés à leur valeur par défaut (lignes supprimables) |
-| Maintenance > Photo des sources (et chaque matin) | `history_snapshot` | `scripts.history daily` |
+| Maintenance > Photo des sources (et chaque jour) | `history_snapshot` | `scripts.history daily` |
 | Maintenance > Pertinence des sources | `sources_accuracy` | `scripts.accuracy` |
+
+« Tout rafraîchir » s'arrête à la première étape en erreur ; les étapes déjà faites restent acquises (la base est
+renvoyée sur Drive dès que les projections sont à jour).
+
+**Rafraîchissement du matin** : STBL > Maintenance > Activer le rafraîchissement du matin crée un déclencheur
+Google qui lance « Tout rafraîchir » chaque jour vers 10 h (heure de Paris, à 15 min près), seulement si
+`Actual Phase` = `ros`. Rien ne tourne tant qu'il n'est pas activé ; « Désactiver » le supprime. Google plutôt
+que la planification GitHub, qui démarre souvent avec plusieurs heures de retard.
 
 Chaque lancement ajoute une ligne à l'onglet `runs` : demandé, en cours, puis OK / OK (avertissement) /
 erreur, durée, lien vers le log GitHub, dernières lignes en cas d'erreur ou d'avertissement (aussi : STBL >
@@ -268,7 +278,7 @@ Mise en place (une fois) :
    `stbl_project` seul, permission « Actions : Read and write ».
 4. Classeur > Extensions > Apps Script : coller `apps_script/stbl_menu.gs`, enregistrer, recharger le
    classeur, autoriser le script, puis STBL > Maintenance > Configurer le jeton GitHub.
-5. Tester STBL > Maintenance > Contrôle settings, puis Saison > Projections ; ensuite `Drive sync = oui`.
+5. Tester STBL > Maintenance > Contrôle settings, puis Étape par étape > Saison : projections ; ensuite `Drive sync = oui`.
 
 ## Structure
 
