@@ -1,0 +1,98 @@
+# STBL : repères pour Claude
+
+Lu au démarrage par Claude Code et par les fils du projet Claude « stbl » : c'est la mémoire commune aux deux.
+Il ne contient que ce que le code et la doc ne disent pas d'eux-mêmes. Dépôt **public** : ni nom de manager,
+ni donnée personnelle, ni secret ici.
+
+## Le projet
+
+Aide à la décision pour une ligue Yahoo NBA en Rotisserie (15 équipes). Python fait les calculs, Google Sheets
+sert de réglages et d'affichage, le menu STBL du classeur lance les commandes sur GitHub Actions.
+
+    menu STBL (apps_script/stbl_menu.gs) -> stbl-run.yml -> python -m scripts.run <code>
+      -> onglet settings relu, base SQLite prise sur Drive -> calcul -> onglets du classeur + ligne dans runs
+
+Où lire la suite :
+
+- [README.md](README.md) : commandes, configuration, sources, menu, structure du dépôt
+- [docs/calculs.md](docs/calculs.md) : données, z-scores, photos des sources, pertinence
+- [docs/saison.md](docs/saison.md) : projection de saison, « Ce soir », dvp, mouvements, simulations, analyse
+- [docs/draft.md](docs/draft.md) : assistant de draft et accès Yahoo
+
+Vocabulaire : phases `draft`, `lt` (reste de la saison), `st` (horizon court) et `season` (stats réelles) ;
+étapes d'import `draft` et `ros`. « Commish » est l'équipe de l'utilisateur.
+
+## Travailler avec l'utilisateur
+
+- Répondre en français, simplement. Il se sert du classeur et du menu : donner les noms de menus et d'onglets.
+- Pour un changement de calcul : analyser ou simuler sur des cas réels, proposer, attendre l'accord, puis coder.
+- Ne fusionner une pull request que s'il le demande, et après des tests au vert.
+- Après une fusion, dire quoi relancer. Si `stbl_menu.gs` a changé, rappeler de le recoller dans
+  Extensions > Apps Script.
+- Ne jamais lui demander de coller un secret dans la discussion.
+
+## Contrôles
+
+    pip install -r requirements-dev.txt
+    python -m pytest -q
+    ruff check .
+
+Les tests tournent sans réseau et sans classeur, avec `config/defaults.json`. Mettre à jour `docs/` ou le README
+dans la même pull request que le comportement.
+
+## Pièges
+
+- **Des formules du classeur lisent des positions fixes**, notamment dans `board`. Un déplacement les casse sans
+  erreur visible : ajouter les nouvelles colonnes en fin de tableau et garder les repères suivants.
+  - `moves_reco` : recherches lignes 1 à 39 (en-tête ligne 9, `HEADER_ROW`, colonnes `FIXED_COLUMNS`),
+    simulation à partir de la ligne 40 (`SIM_ROW`).
+  - `season_reco` : « Ce soir » en ligne 6, hauteur fixe de 22 lignes (`BLOCK_ROWS`).
+  - `bdd` : colonnes A et B (équipes) conservées, formules à droite des projections non touchées.
+- **Nouvelle commande du menu** : la déclarer dans `scripts/run.py`, `stbl-run.yml` et `stbl_menu.gs`, avec le
+  même libellé et dans le même ordre (un test le vérifie).
+- **La base n'est renvoyée sur Drive que si la commande a `write=True`.** `season_update` ne l'a pas : ce qu'elle
+  doit conserver va dans un onglet, lu puis complété à chaque lancement (`dvp_games`, `game_logs`).
+- **Code retour 3 (`WARNING_RC`)** : terminé avec avertissement. Une source en panne garde ses données
+  précédentes et ne bloque pas le reste.
+- **Nouveau réglage** : l'ajouter dans `scripts/config_sheet.py` (et `ADVANCED` s'il est rarement modifié), pour
+  que « Compléter settings » le propose. L'onglet `settings` fait foi, pas les JSON locaux.
+- **Accès réseau** : ESPN répond depuis GitHub Actions ; stats.nba.com et cdn.nba.com y sont bloqués. Une session
+  Claude dans le cloud peut n'atteindre aucun de ces sites : vérifier alors sur un vrai lancement et dire
+  ce qui n'a pas été testé.
+
+## Décisions prises
+
+- **Pas de phase moyen terme** : `mt` ajoutée (PR 78) puis retirée (PR 79), car aucun calcul ne l'utilisait.
+- **Projections `lt` et `st` inchangées pour les joueurs libres.** Un « lt selon le rôle récent » a été écarté pour
+  ne pas bousculer le système. À la place : nombre de matchs nécessaires pour être rentable (PR 98) et simulation
+  à un temps de jeu supposé (`fa_sim`, PR 99 et 100).
+- **Équilibre d'un échange jugé sur la valeur perçue** par les managers (stats réelles) ; mon gain reste calculé
+  sur les projections (PR 81).
+- **« Ce soir » se juge en points roto**, avec la mesure de l'optimiseur (`roto_scorer`). Les z-scores donnaient
+  des conseils contradictoires avec les projections (PR 97).
+- **DvP calculée depuis les feuilles de match ESPN** (PR 95). FantasyPros exige une connexion protégée contre les
+  robots : ne pas y revenir.
+- **Analyse draft / à date** : part de la rotation `GP draft` de `bdd`, pour retrouver le total de `board` (PR 85).
+
+## En discussion, rien de décidé
+
+État au 29 décembre 2026. Ne pas coder ces points sans accord ; retirer d'ici ceux qui sont tranchés.
+
+Constat de l'utilisateur : `board` contient toutes les informations utiles, mais il y a trop d'onglets et de
+calculs à lancer. Plan d'allègement proposé par Claude :
+
+1. un seul lancement « Tout rafraîchir », avec un rafraîchissement du matin en option (PR 101, à relire) ;
+2. ne laisser visibles que `board` et `settings` ; masquer les autres onglets sans les supprimer ;
+3. reprendre `board` en page web, en gardant le moteur Python et `settings`.
+
+Autres idées proposées, restées sans réponse :
+
+- « Optim Moves » avec un seul manager visé : montrer les meilleurs échanges au lieu de « aucun » ;
+- décote des joueurs qui reviennent d'une longue blessure dans la valeur d'échange ;
+- liste « Opportunités » : joueurs libres dont le temps de jeu vient de monter, avec le retour prévu du blessé
+  qu'ils remplacent.
+
+## Tenir ce fichier à jour
+
+Une décision prise ou une piste écartée s'ajoute ici, dans la pull request concernée, en une ou deux lignes.
+Le détail des calculs va dans `docs/`.
