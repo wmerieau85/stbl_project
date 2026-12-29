@@ -420,7 +420,10 @@ def _caps(roster, league):
 
 
 def _actual_totals(standing, players):
-    """Stats réelles de l'équipe ; FGA / FTA estimés (non publiés) avec les tentatives projetées par match."""
+    """Stats réelles de l'équipe ; FGA / FTA estimés (non publiés) avec les tentatives projetées par match aligné.
+
+    p.totals ne compte que les matchs alignés (après plafonds) : on divise donc par games_used, pas par
+    games_expected, sinon les tirs déjà tentés sont sous-estimés dès que l'effectif dépasse les plafonds."""
     totals = np.zeros(len(STATS))
     stats = (standing or {}).get("stats", {})
     gp = stats.get("gp") or 0.0
@@ -428,7 +431,7 @@ def _actual_totals(standing, players):
         return totals, 0.0
     for cat in ("fg3m", "pts", "reb", "ast", "stl", "blk", "tov"):
         totals[S[cat]] = stats.get(cat) or 0.0
-    games = sum(p.games_expected for p in players) or 1.0
+    games = sum(p.games_used for p in players) or 1.0
     fga_pg = sum(p.totals[S["fga"]] for p in players) / games if games else 0.0
     fta_pg = sum(p.totals[S["fta"]] for p in players) / games if games else 0.0
     totals[S["fga"]] = fga_pg * gp
