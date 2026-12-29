@@ -54,6 +54,8 @@ dans la même pull request que le comportement.
   doit conserver va dans un onglet, lu puis complété à chaque lancement (`dvp_games`, `game_logs`).
 - **Code retour 3 (`WARNING_RC`)** : terminé avec avertissement. Une source en panne garde ses données
   précédentes et ne bloque pas le reste.
+- **Page web** : `scripts/web.py` retrouve les blocs de `season_reco` et `moves_reco` par leurs titres et en-têtes.
+  En renommer un vide le bloc de la page ou la laisse sur sa version précédente (avertissement) : adapter `web.py`.
 - **Nouveau réglage** : l'ajouter dans `scripts/config_sheet.py` (et `ADVANCED` s'il est rarement modifié), pour
   que « Compléter settings » le propose. L'onglet `settings` fait foi, pas les JSON locaux.
 - **Accès réseau** : ESPN répond depuis GitHub Actions ; stats.nba.com et cdn.nba.com y sont bloqués. Une session
@@ -76,16 +78,18 @@ dans la même pull request que le comportement.
 
 - **Un seul lancement « Tout rafraîchir »** pour tout ce que lit `board`, et rafraîchissement du matin vers 10 h
   (Paris), à activer dans le menu (PR 101). Déclencheur Google : la planification GitHub a des heures de retard.
+- **`board` en page web, hébergée par Google** : application web Apps Script du classeur, accès « Moi uniquement ».
+  Python fabrique la page, `doGet` ne fait que l'afficher. Écartés : Streamlit (veille après 12 h, publique par
+  défaut avec un dépôt public) et Cloudflare (compte et boutons de lancement à part). Étape suivante : lancer
+  « Tout rafraîchir » et simuler un échange depuis la page.
 
 ## En discussion, rien de décidé
 
 État au 29 décembre 2026. Ne pas coder ces points sans accord ; retirer d'ici ceux qui sont tranchés.
 
 Constat de l'utilisateur : `board` contient toutes les informations utiles, mais il y a trop d'onglets et de
-calculs à lancer. Le lancement unique est fait (PR 101) ; suite du plan d'allègement proposé par Claude :
-
-1. ne laisser visibles que `board` et `settings` ; masquer les autres onglets sans les supprimer ;
-2. reprendre `board` en page web, en gardant le moteur Python et `settings`.
+calculs à lancer. Le lancement unique est fait (PR 101) et la page web est décidée ; reste à trancher : ne laisser
+visibles que `board` et `settings`, en masquant les autres onglets sans les supprimer.
 
 Autres idées proposées, restées sans réponse :
 

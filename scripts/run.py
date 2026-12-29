@@ -49,16 +49,17 @@ COMMANDS = {
     "yahoo_rankings": Command("Draft > Yahoo Rankings", (_m("scripts.yahoo", "rankings"),), write=True),
     "yahoo_rosters": Command("Yahoo > MàJ rosters", (_m("scripts.yahoo", "rosters"),)),
     "yahoo_stats": Command("Yahoo > Standings + Team Log", (_m("scripts.yahoo", "stats"),)),
-    "season_update": Command("Saison > Projections", (_m("scripts.season", "update"),)),
-    "season_moves": Command("Chercher des mouvements", (_m("scripts.season", "moves"),)),
+    "season_update": Command("Saison > Projections", (_m("scripts.season", "update"), _m("scripts.web"))),
+    "season_moves": Command("Chercher des mouvements", (_m("scripts.season", "moves"), _m("scripts.web"))),
     "season_simulate": Command("Simuler un mouvement", (_m("scripts.season", "simulate"),)),
     "season_analysis": Command("Saison > Analyse draft / à date", (_m("scripts.season", "analysis"),),
                                history=True),
-    # tout ce que lit l'onglet board, dans l'ordre des dépendances ; seule la première étape modifie la base
+    # tout ce que lit l'onglet board, dans l'ordre des dépendances ; seule la première étape modifie la base ;
+    # scripts.web refait la page web (jamais bloquant : avertissement)
     "season_all": Command("Tout rafraîchir", (("main.py", "--push-sheet"),
                                               _m("scripts.yahoo", "rosters"), _m("scripts.yahoo", "stats"),
                                               _m("scripts.season", "update"), _m("scripts.season", "moves"),
-                                              _m("scripts.season", "analysis")),
+                                              _m("scripts.web"), _m("scripts.season", "analysis")),
                           write=True, imports=True, history=True),
     "history_snapshot": Command("Maintenance > Photo des sources", (_m("scripts.history", "daily"),),
                                 imports=True, history=True),

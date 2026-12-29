@@ -46,6 +46,7 @@ lancement (saison, étape `Actual Phase`, sources, grilles).
 | En saison | `python main.py --push-sheet` avec `Actual Phase = ros` | projections ROS + stats par période, phases lt / st |
 | En saison | `python -m scripts.season update` | classement projeté et effectifs, onglet `season_reco` |
 | En saison | `python -m scripts.season moves` | échanges (`trade`) ou joueurs libres (`free agent`) simulés autour des joueurs de `Moves | Player`, ou recherche automatique s'il n'y en a pas, onglet `moves_reco` |
+| En saison | `python -m scripts.web` | refait la page web de `board` (onglet `web`) sans recalcul ; `--out page.html` l'écrit dans un fichier |
 | Maintenance | `python -m scripts.player_linker` | relance le rapprochement des joueurs |
 | Maintenance | `python -m scripts.config_sheet push` | réécrit les onglets settings / players depuis la configuration locale (remise à plat) |
 | Maintenance | `python -m pytest -q` | tests (voir [Tests](#tests-et-contrôle-du-code)) |
@@ -225,7 +226,7 @@ sont acceptés (`python -m scripts.run --list` les affiche avec leurs commandes)
 
 | Menu | Code | Commande |
 |---|---|---|
-| **Tout rafraîchir** | `season_all` | tout ce que lit `board`, en un lancement : projections des sites, rosters, standings + Team Log, projections de saison, recherche de mouvements, analyse draft / à date |
+| **Tout rafraîchir** | `season_all` | tout ce que lit `board`, en un lancement : projections des sites, rosters, standings + Team Log, projections de saison, recherche de mouvements, page web, analyse draft / à date |
 | **Chercher des mouvements** | `season_moves` | `python -m scripts.season moves` |
 | **Simuler un mouvement** | `season_simulate` | `scripts.season simulate` : échange saisi dans `Moves | Team 1` / `Team 2` (ou joueurs libres), bloc de `moves_reco` à partir de la ligne 40 ; joueur libre de `Moves | Free agent sim` : onglet `fa_sim` |
 | Étape par étape > Projections : mise à jour | `projections_update` | `python main.py --push-sheet` (CSV des sources copiés depuis Drive) |
@@ -280,6 +281,23 @@ Mise en place (une fois) :
    classeur, autoriser le script, puis STBL > Maintenance > Configurer le jeton GitHub.
 5. Tester STBL > Maintenance > Contrôle settings, puis Étape par étape > Saison : projections ; ensuite `Drive sync = oui`.
 
+## Page web de board
+
+Page en lecture seule, utilisable sur PC et téléphone : ce soir, mon équipe, classement et catégories, mouvements
+proposés, joueurs libres. `scripts/web.py` la fabrique depuis `season_reco`, `moves_reco` et `bdd` (aucun calcul
+nouveau) et la dépose dans l'onglet masqué `web` ; la fonction `doGet` de `stbl_menu.gs` l'affiche. Elle est refaite
+par « Tout rafraîchir », « Chercher des mouvements » et « Saison : projections ». En cas d'échec, le lancement finit
+en « OK (avertissement) » et la page précédente reste. La page affiche les dates de ses données.
+
+Mise en place (une fois, après avoir recollé `stbl_menu.gs`) :
+1. Extensions > Apps Script > Déployer > Nouveau déploiement, type « Application Web ».
+2. Exécuter en tant que : **Moi**. Qui a accès : **Moi uniquement**. Déployer, puis autoriser.
+3. Garder l'adresse obtenue en favori ; elle demande d'être connecté au compte Google du propriétaire.
+
+Une modification de la page elle-même (`scripts/web_page.html`) ne demande rien de plus qu'un lancement. Seule une
+modification de `doGet` demande de recoller le script, puis Déployer > Gérer les déploiements > Modifier > Nouvelle
+version (l'adresse ne change pas).
+
 ## Structure
 
 ```
@@ -297,6 +315,7 @@ scripts/
   sheets.py                    lecture / écriture Google Sheets (compte de service)
   cloud.py                     base et CSV partagés sur Google Drive
   run.py                       lanceur des commandes du menu (journal dans l'onglet runs)
+  web.py, web_page.html        page web de board (onglet web, affichée par Apps Script)
   db.py                        schéma SQLite et migrations
   bdd.py                       onglet bdd (colonnes Team Draft / Team Season)
   names.py                     nettoyage des noms et clé de rapprochement

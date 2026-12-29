@@ -10,11 +10,15 @@
  * à jour : en cours, puis OK / erreur, durée, lien vers le log, dernières lignes en cas d'erreur.
  * Après le lancement, le menu suit cette ligne (WAIT_SECONDS au plus : un script Apps Script est limité à
  * 6 minutes) et affiche le résultat : message en bas à droite si OK, fenêtre en cas d'erreur.
+ *
+ * Page web : doGet affiche la page que Python dépose dans l'onglet web (scripts/web.py). À déployer une fois :
+ * Déployer > Nouveau déploiement > Application Web, exécuter en tant que « Moi », accès « Moi uniquement ».
  */
 
 var GITHUB = {owner: 'wmerieau85', repo: 'stbl_project', workflow: 'stbl-run.yml', ref: 'main'};
 var RUNS_TAB = 'runs';
 var SETTINGS_TAB = 'settings';
+var WEB_TAB = 'web';          // page web encodée en base64 (scripts/web.py)
 var MORNING_HOUR = 10;        // rafraîchissement du matin : 10 h, heure de Paris (Google : à 15 min près)
 var RUNS_HEADER = ['Clé', 'Demandé le', 'Menu', 'Statut', 'Début', 'Fin', 'Durée (s)', 'Log', 'Détail'];
 var TOKEN_PROPERTY = 'GITHUB_TOKEN';
@@ -182,6 +186,26 @@ function launch_(code) {
     SpreadsheetApp.getActive().toast(label + ' : lancé, je te préviens quand c\'est fini.', 'STBL', 8);
     wait_(run.sheet, run.row, run.key, label);
   }
+}
+
+// --- page web : ligne 1 de l'onglet web = date et longueur du texte, puis un morceau par ligne
+
+function doGet() {
+  var sheet = SpreadsheetApp.getActive().getSheetByName(WEB_TAB);
+  var last = sheet ? sheet.getLastRow() : 0;
+  var html = '';
+  if (last > 1) {
+    var text = sheet.getRange(2, 1, last - 1, 1).getValues().map(function (r) { return r[0]; }).join('');
+    if (text.length === Number(sheet.getRange(1, 2).getValue())) {     // sinon : écriture en cours
+      html = Utilities.newBlob(Utilities.base64Decode(text)).getDataAsString('UTF-8');
+    }
+  }
+  if (!html) {
+    html = '<p style="font:16px sans-serif">Page pas encore prête : lance STBL &gt; Tout rafraîchir dans le ' +
+           'classeur, ou recharge dans une minute si un lancement est en cours.</p>';
+  }
+  return HtmlService.createHtmlOutput(html).setTitle('STBL')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
 // --- rafraîchissement du matin : déclencheur Google, plus ponctuel que les tâches planifiées de GitHub
