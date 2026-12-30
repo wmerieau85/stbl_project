@@ -632,3 +632,68 @@ def test_free_agent_breakeven_when_already_profitable_or_never():
     row = next(r for r in rows[moves.HEADER_ROW:] if r and r[2] == "H")
     assert row[header.index("Matchs nécessaires (niveau st)")] == "jamais"
     assert row[header.index("Statut")] == "pas rentable, même si son rôle récent tient"
+
+
+# --- Contre-propales ------------------------------------------------------------------------------
+
+def _offer(team1, team2, **conf):
+    league = _auto_league()
+    league["moves"].update(simulate={"team1": team1, "team2": team2}, **conf)
+    return moves.simulate_trade(_auto_result(league), league)
+
+
+def test_counter_variants_keep_part_of_the_offer_and_its_balance():
+    result = _auto_result(_auto_league())
+    mine, theirs = result["teams"][0].players, result["teams"][1].players
+    one = moves._counter_variants(mine, theirs, mine[:1], theirs[:1])
+    a, b = len(mine) - 1, len(theirs) - 1
+    assert len(one["plus 1"]) == a * b and len(one["changed"]) == a + b
+    assert all(mine[0] in g and theirs[0] in r for k in ("plus 1", "plus 2") for g, r in one[k])
+    assert all(mine[0] in g or theirs[0] in r for g, r in one["changed"])
+    uneven = moves._counter_variants(mine, theirs, mine[:2], theirs[:1])
+    assert all(len(g) - len(r) == 1 for pairs in uneven.values() for g, r in pairs)
+    two = moves._counter_variants(mine, theirs, mine[:2], theirs[:2])
+    assert all(1 <= len(g) == len(r) <= moves.MAX_PLAYERS for pairs in two.values() for g, r in pairs)
+    offer = {id(x) for x in mine[:2] + theirs[:2]}
+    assert all(offer & {id(x) for x in g + r} for pairs in two.values() for g, r in pairs)
+
+
+def test_counter_offers_match_a_direct_simulation_without_duplicates():
+    mine, theirs = (AUTO_ROSTERS[m] for m in list(AUTO_ROSTERS)[:2])
+    checked = 0
+    for give in mine:
+        for recv in theirs:
+            out = _offer([give], [recv], value_tolerance=1.0)
+            assert len(out["counters"]) <= moves.COUNTER_RESULTS
+            for m in out["counters"]:
+                names = _names(m.give) + _names(m.recv)
+                assert len(set(names)) == len(names) and {give, recv} & set(names)
+                assert m.my_gain >= out["move"].my_gain + 0.01 - 1e-9
+                assert m.partner_loses == (m.partner_gain < -1e-9) and m.p_first is not None
+                direct = _offer(_names(m.give), _names(m.recv))["move"]
+                assert (m.my_gain, m.partner_gain) == pytest.approx((direct.my_gain, direct.partner_gain))
+                checked += 1
+            loses = [m.partner_loses for m in out["counters"]]
+            assert loses == sorted(loses)
+    assert checked
+
+
+def test_counter_offers_only_for_an_offer_made_to_me():
+    league = _sim_league(["C"], ["E"])
+    assert moves.simulate_trade(_result(league), league)["counters"] is None
+    league = _sim_league(["B"], ["G"])         # joueur libre
+    assert moves.simulate_trade(_result(league), league)["counters"] is None
+
+
+def test_counter_block_is_below_the_offer(monkeypatch):
+    league = _sim_league(["B"], ["C"])
+    out = moves.simulate_trade(_result(league), league)
+    out["counters"] = [out["move"]]
+    out["move"].tier, out["move"].partner_loses = "plus 1", True
+    rows = moves.simulation_rows(out)
+    top = moves.HEADER_ROW
+    assert rows[top][0] == 1 and rows[top + 1] == [] and rows[top + 2][0] == moves.COUNTER_TITLE
+    assert rows[top + 3] == rows[top - 1] and rows[top + 4][:3] == ["C1", "B", "C"]     # pas un numéro lu par board
+    assert rows[top + 4][9] == "offre + 1 joueur de chaque côté, il perd des points"
+    out["counters"] = []
+    assert moves.simulation_rows(out)[-1][1].startswith("aucune contre-propale")

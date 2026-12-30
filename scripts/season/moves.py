@@ -276,6 +276,15 @@ class Simulator:
             move.perceived_recv = sum(self.perceived(p) for p in recv)
         return move
 
+    def trade(self, me, partner, give, recv):
+        """Échange avec `partner` simulé exactement (mon lineup réoptimisé)."""
+        gone_me, gone_partner = {id(x) for x in give}, {id(x) for x in recv}
+        my_entries = [_entry(x) for x in self.teams[me].players if id(x) not in gone_me] + [_entry(x) for x in recv]
+        partner_entries = ([_entry(x) for x in self.teams[partner].players if id(x) not in gone_partner]
+                           + [_entry(x) for x in give])
+        teams, points = self.evaluate(me, my_entries, partner, partner_entries)
+        return self.move(me, give, recv, teams, points, partner)
+
     def rank_of(self, me):
         total = self.base_total
         return 1 + int(sum(1 for i, v in enumerate(total) if i != me and v > total[me] + 1e-9))
@@ -458,19 +467,11 @@ def _trades(sim, me, p, conf):
         candidates.append((abs(_value_diff(vg, vr)), give, recv))
     candidates.sort(key=lambda c: c[0])
 
-    def evaluate(give, recv):
-        gone_me, gone_partner = {id(x) for x in give}, {id(x) for x in recv}
-        my_entries = [_entry(x) for x in sim.teams[me].players if id(x) not in gone_me] + [_entry(x) for x in recv]
-        partner_entries = ([_entry(x) for x in sim.teams[partner].players if id(x) not in gone_partner]
-                           + [_entry(x) for x in give])
-        teams, points = sim.evaluate(me, my_entries, partner, partner_entries)
-        return sim.move(me, give, recv, teams, points, partner)
-
     inside = [c for c in candidates if c[0] <= tolerance + 1e-9]
     # à valeur équivalente : les meilleurs gains pour moi ; trop peu : les plus proches en valeur, hors tolérance
-    moves = sorted((evaluate(g, r) for _, g, r in inside), key=lambda m: -m.my_gain)[:limit]
+    moves = sorted((sim.trade(me, partner, g, r) for _, g, r in inside), key=lambda m: -m.my_gain)[:limit]
     for _, give, recv in candidates[len(inside):len(inside) + max(0, minimum - len(moves))]:
-        move = evaluate(give, recv)
+        move = sim.trade(me, partner, give, recv)
         move.out_of_tolerance = True
         moves.append(move)
     moves.sort(key=display_order)
@@ -724,13 +725,7 @@ def _auto(sim, me, p, conf):
                 rest.append(c)
         queue, rounds = rest, rounds + 1
         for partner, gain, _, give, recv in batch:
-            gone_me, gone_partner = {id(x) for x in give}, {id(x) for x in recv}
-            my_entries = ([_entry(x) for x in sim.teams[me].players if id(x) not in gone_me]
-                          + [_entry(x) for x in recv])
-            partner_entries = ([_entry(x) for x in sim.teams[partner].players if id(x) not in gone_partner]
-                               + [_entry(x) for x in give])
-            teams, points = sim.evaluate(me, my_entries, partner, partner_entries)
-            move = sim.move(me, give, recv, teams, points, partner)
+            move = sim.trade(me, partner, give, recv)
             move.partner_name, move.screen_gain = sim.teams[partner].manager, gain
             simulated += 1
             if move.my_gain >= min_gain:
@@ -1177,6 +1172,7 @@ def console(out):
 
 # --- Simuler un mouvement (Moves | Team 1 / Team 2) ---------------------------------------------
 
+COUNTER_TITLE = "Contre-propales"      # titre du bloc sous la simulation, relu par scripts/web.py
 SIM_ROW = 40     # moves_reco : bloc de la simulation à partir de cette ligne (les recherches s'arrêtent avant)
 
 
@@ -1211,8 +1207,9 @@ def _side(sim, names, label):
 
 def simulate_trade(result, league):
     """Échange (ou mouvement avec des joueurs libres) saisi dans Moves | Team 1 / Team 2, entre deux
-    managers quelconques. Mon lineup est réoptimisé si mon équipe est concernée ; une autre équipe garde son
-    lineup standard (taux d'alignement). Gains et rang du point de vue de Team 1, gain de Team 2 à côté."""
+    managers quelconques, avec des contre-propales si Team 1 est mon équipe (counter_offers).
+    Mon lineup est réoptimisé si mon équipe est concernée ; une autre équipe garde son lineup standard (taux
+    d'alignement). Gains et rang du point de vue de Team 1, gain de Team 2 à côté."""
     sim = Simulator(result, league)
     conf = (league.get("moves") or {}).get("simulate") or {}
     names1 = [str(n).strip() for n in conf.get("team1") or [] if str(n).strip()]
@@ -1255,6 +1252,13 @@ def simulate_trade(result, league):
     def rank(i):
         return 1 + int(sum(1 for k, v in enumerate(total) if k != i and v > total[i] + 1e-9))
 
+    counters = None       # contre-propales : offre d'un manager, vue de mon équipe
+    if i1 == me and i2 is not None:
+        counters = counter_offers(sim, me, i2, give, recv, move.my_gain, league.get("moves") or {})
+        for m in counters:
+            proj = standings_projection(m.teams, sim.cats, sim.weights, sims=sims)
+            m.p_first, m.p_podium = float(proj["p_first"][me]), float(proj["p_podium"][me])
+
     side2 = {"manager": sim.teams[i2].manager, "before": float(sim.base_total[i2]), "after": float(total[i2]),
              "rank_before": sim.rank_of(i2), "rank_after": rank(i2)} if i2 is not None else None
     log.info("[Moves simulation] %s cède %s, reçoit %s%s : %+.2f pts%s.", team1.manager, _names(move.give),
@@ -1263,7 +1267,97 @@ def simulate_trade(result, league):
     return {"mode": "simulate", "today": sim.ctx["today"], "categories": sim.cats, "move": move,
             "team1": {"manager": team1.manager, "before": float(sim.base_total[i1]), "after": float(total[i1]),
                       "rank_before": sim.rank_of(i1), "rank_after": move.rank, "is_me": i1 == me},
-            "team2": side2, "free_agents": i2 is None}
+            "team2": side2, "free_agents": i2 is None, "counters": counters}
+
+
+# --- Contre-propales : variantes d'une offre reçue ------------------------------------------------
+
+COUNTER_RESULTS = 5                      # contre-propales affichées
+COUNTER_KINDS = {"plus 1": "offre + 1 joueur de chaque côté", "plus 2": "offre + 2 joueurs de chaque côté",
+                 "changed": "offre modifiée"}
+COUNTER_SHARE = {"plus 1": 2, "plus 2": 1, "changed": 2}      # places de chaque type, laissées aux autres s'il en manque
+COUNTER_SHORTLIST = {"plus 1": 15, "plus 2": 20, "changed": 10}      # simulées exactement après le crible
+
+
+def _counter_variants(mine, theirs, give, recv):
+    """{type: [(cédés, reçus)]} autour de l'offre, sans changer l'écart de nombre de joueurs entre les deux côtés :
+    plus 1, plus 2 : toute l'offre, plus 1 ou 2 joueurs de chaque côté (MAX_PLAYERS par côté au plus) ;
+    changed : un joueur remplacé d'un côté ; à 2 contre 2 ou plus, aussi un de chaque côté, ou un retiré de
+    chaque côté. Il reste toujours au moins un joueur de l'offre."""
+    def others(players, kept):
+        ids = {id(x) for x in kept}
+        return [x for x in players if x.found and id(x) not in ids]
+
+    def replaced(side, pool):
+        return [[y for y in side if y is not x] + [new] for x in side for new in pool]
+
+    my_pool, their_pool = others(mine, give), others(theirs, recv)
+    out = {f"plus {n}": [(give + list(a), recv + list(b)) for a in itertools.combinations(my_pool, n)
+                         for b in itertools.combinations(their_pool, n)]
+           if max(len(give), len(recv)) + n <= MAX_PLAYERS else [] for n in (1, 2)}
+    new_give, new_recv = replaced(give, my_pool), replaced(recv, their_pool)
+    changed = [(give, r) for r in new_recv] + [(g, recv) for g in new_give]
+    if min(len(give), len(recv)) > 1:
+        changed += [(g, r) for g in new_give for r in new_recv]
+        changed += [([y for y in give if y is not a], [y for y in recv if y is not b]) for a in give for b in recv]
+    return {**out, "changed": changed}
+
+
+def _screen_pairs(sim, me, partner, pairs):
+    """Crible rapide (voir _Side) d'une liste d'échanges : gains estimés, une ligne (moi, partenaire) par échange."""
+    mine, theirs = sim.teams[me], sim.teams[partner]
+    gives, recvs, index = [g for g, _ in pairs], [r for _, r in pairs], np.arange(len(pairs))
+    values = np.repeat(sim.base_values.astype(float)[None], len(pairs), axis=0)
+    values[:, me] = _values_batch(np.array(mine.final) + _Side(sim, mine, gives, recvs).delta(index, index), sim.cats)
+    values[:, partner] = _values_batch(np.array(theirs.final) + _Side(
+        sim, theirs, recvs, gives, theirs.lineup_rate or 1.0).delta(index, index), sim.cats)
+    return _rows_points(values, [me, partner], sim.cats, sim.weights) - sim.base_total[[me, partner]]
+
+
+def counter_offers(sim, me, partner, give, recv, offer_gain, conf):
+    """Contre-propales à une offre reçue (joueurs pris dans les effectifs d'origine ; offer_gain : gain de l'offre
+    pour moi) : au plus COUNTER_RESULTS, meilleur gain d'abord.
+
+    Trois types (_counter_variants), chacun avec ses places. Une variante est gardée si j'y gagne au moins Min gain
+    et plus qu'avec l'offre, si l'autre manager ne perd pas de points (Auto min partner gain) et s'il ne cède pas plus
+    de valeur perçue qu'il n'en reçoit, à Value tolerance près (l'inverse, à mon désavantage, est permis : mon gain se
+    juge en points roto). S'il en manque, complétées par celles où il perd le moins de points (partner_loses).
+    Le crible sous-estime beaucoup mon gain (lineup non réoptimisé) : il classe les variantes, il n'en écarte aucune
+    sur mon gain estimé."""
+    tolerance = float(conf.get("value_tolerance", 0.10))
+    min_partner = float(conf.get("auto_min_partner_gain", 0.0))
+    floor = max(min_move_gain(conf), offer_gain + 0.01)
+    variants = _counter_variants(sim.teams[me].players, sim.teams[partner].players, give, recv)
+    found, losing = {}, []
+    for kind, pairs in variants.items():
+        pairs = [(g, r) for g, r in pairs if _value_diff(sum(sim.trade_value(x) for x in g),
+                                                        sum(sim.trade_value(x) for x in r)) <= tolerance + 1e-9]
+        gains = _screen_pairs(sim, me, partner, pairs) if pairs else np.zeros((0, 2))
+        order = [i for i in np.argsort(-gains[:, 0], kind="stable") if gains[i, 1] >= min_partner - 0.5]
+        best = {}
+        for i in order[:COUNTER_SHORTLIST[kind]]:
+            move = sim.trade(me, partner, *pairs[i])
+            if move.my_gain < floor:
+                continue
+            move.partner_name, move.tier = sim.teams[partner].manager, kind
+            move.partner_loses = move.partner_gain < min_partner - 1e-9
+            # même effet pour moi : accord possible d'abord, puis l'échange le plus simple, puis le plus équitable
+            key, rank = _core(sim, me, move), (move.partner_loses, len(move.give), abs(move.trade_diff))
+            if key not in best or rank < best[key][0]:
+                best[key] = (rank, move)
+        moves = sorted((m for _, m in best.values()), key=display_order)
+        found[kind] = [m for m in moves if not m.partner_loses]
+        losing += [m for m in moves if m.partner_loses]
+    chosen = [m for kind, moves in found.items() for m in moves[:COUNTER_SHARE[kind]]]
+    rest = sorted((m for kind, moves in found.items() for m in moves[COUNTER_SHARE[kind]:]), key=display_order)
+    chosen += rest[:COUNTER_RESULTS - len(chosen)]
+    # trop peu d'accords possibles : complétés par ceux qui lui coûtent le moins, signalés dans le statut
+    losing.sort(key=lambda m: -m.partner_gain)
+    chosen += losing[:COUNTER_RESULTS - len(chosen)]
+    log.info("[Contre-propales] %d variantes, %d viables parmi les plus prometteuses, %d affichées.",
+             sum(len(v) for v in variants.values()),
+             sum(len(m) for m in found.values()), len(chosen))
+    return sorted(chosen, key=lambda m: (m.partner_loses, *display_order(m)))
 
 
 def _status(m, out):
@@ -1299,6 +1393,16 @@ def simulation_rows(out):
     lines += [[] for _ in range(HEADER_ROW - 1 - len(lines))]
     lines.append(_header(labels))
     lines.append(_move_row(1, m, other, _status(m, out), cats))
+    if out.get("counters") is not None:
+        lines += [[], [COUNTER_TITLE, "variantes de l'offre où je gagne plus, et où l'autre manager ne perd pas de "
+                                      "points sauf mention"],
+                  _header(labels)]
+        # numéros C1, C2... : board cherche les mouvements par leur numéro dans toute la colonne A
+        for i, c in enumerate(out["counters"], 1):
+            status = COUNTER_KINDS[c.tier] + (", il perd des points" if c.partner_loses else "")
+            lines.append(_move_row(f"C{i}", c, other, status, cats))
+        if not out["counters"]:
+            lines.append(["", "aucune contre-propale viable autour de cette offre"])
     return lines
 
 
@@ -1312,4 +1416,6 @@ def simulation_console(out):
         text.append(f"{t2['manager']} : {t2['before']:.1f} -> {t2['after']:.1f} pts ({m.partner_gain:+.2f}), "
                     f"rang {t2['rank_before']} -> {t2['rank_after']}")
     text.append(f"Matchs alignés (reçus) : {_games(m.recv_detail)} ; autres joueurs : {_changes(m.lineup_changes)}")
+    if out.get("counters") is not None:      # sans le détail : le journal GitHub d'un dépôt public est lisible par tous
+        text.append(f"Contre-propales : {len(out['counters'])} (onglet moves_reco, sous la simulation)")
     return "\n".join(text)

@@ -134,6 +134,22 @@ colonnes que les recherches, du point de vue de Team 1 (« moi » = Team 1, « p
 statut gagnant-gagnant ou équipe qui perd des points). « Compléter settings » ajoute les 8 lignes si elles
 manquent.
 
+**Contre-propales** : quand Team 1 est mon équipe et Team 2 un manager, le bloc « Contre-propales » suit la
+simulation (titre en ligne 51, en-tête en ligne 52, au plus 5 lignes C1 à C5, mêmes colonnes ; la ligne 49 reste
+l'offre de base). Variantes de l'offre, l'écart de nombre de joueurs entre les deux côtés ne changeant pas :
+
+- « offre + 1 joueur » / « offre + 2 joueurs de chaque côté » : tous les joueurs de l'offre, complétés (4 par côté au plus) ;
+- « offre modifiée » : un joueur remplacé d'un côté ; à 2 contre 2 ou plus, aussi un de chaque côté, ou un retiré
+  de chaque côté. Il reste toujours au moins un joueur de l'offre.
+
+Une variante est gardée si j'y gagne au moins `Min gain` et plus qu'avec l'offre, si l'autre manager ne perd pas de
+points (`Auto min partner gain`) et s'il ne cède pas plus de valeur perçue qu'il n'en reçoit, à `Value tolerance`
+près ; céder plus que je ne reçois est permis, l'écart perçu est affiché. Les plus prometteuses au crible (15, 20 et 10
+selon le type) sont simulées exactement : ce sont donc les meilleures parmi celles-là, pas forcément de toutes. Places :
+2 pour « + 1 joueur », 1 pour « + 2 joueurs », 2 pour « modifiée », celles qui restent aux meilleurs gains. S'il en manque
+pour arriver à 5, les places vont aux variantes où l'autre manager perd le moins de points (« il perd des points » dans
+le statut, en fin de liste). Compter 20 à 40 secondes de plus.
+
 Disposition de l'onglet identique pour tous les types (échanges ou joueurs libres, avec ou sans joueur saisi),
 pour qu'un autre onglet puisse le lire par formules : lignes 1 à 8 = informations sur la recherche (hauteur
 fixe), en-tête en ligne 9, propositions à partir de la ligne 10, toujours dans ces colonnes :

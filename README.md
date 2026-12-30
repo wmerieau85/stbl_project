@@ -228,7 +228,7 @@ sont acceptés (`python -m scripts.run --list` les affiche avec leurs commandes)
 |---|---|---|
 | **Tout rafraîchir** | `season_all` | tout ce que lit `board`, en un lancement : projections des sites, rosters, standings + Team Log, projections de saison, recherche de mouvements, page web, analyse draft / à date |
 | **Chercher des mouvements** | `season_moves` | `python -m scripts.season moves` |
-| **Simuler un mouvement** | `season_simulate` | `scripts.season simulate` : échange saisi dans `Moves | Team 1` / `Team 2` (ou joueurs libres), bloc de `moves_reco` à partir de la ligne 40 ; joueur libre de `Moves | Free agent sim` : onglet `fa_sim` |
+| **Simuler un mouvement** | `season_simulate` | `scripts.season simulate` : échange saisi dans `Moves | Team 1` / `Team 2` (ou joueurs libres), bloc de `moves_reco` à partir de la ligne 40, suivi de 5 contre-propales au plus si l'échange concerne mon équipe ; joueur libre de `Moves | Free agent sim` : onglet `fa_sim` |
 | Étape par étape > Projections : mise à jour | `projections_update` | `python main.py --push-sheet` (CSV des sources copiés depuis Drive) |
 | Étape par étape > Projections : recalcul seul | `projections_recalc` | `python main.py --skip-import --push-sheet` |
 | Étape par étape > Yahoo : rosters / standings + Team Log | `yahoo_rosters` / `yahoo_stats` | `scripts.yahoo rosters` / `stats` (standings, Team Log et transactions de la saison : add / drop / échanges, bloc en BJ de l'onglet `yahoo`) |
@@ -293,7 +293,7 @@ Les 9 catégories sont toujours dans l'ordre FG%, 3P, FT%, REB, AST, STL, BLK, T
 reçus dans un mouvement, ce sont les stats par match de `bdd`, pondérées par les matchs alignés `lt` et `st`, comme dans `board`.
 
 Deux boutons lancent les commandes du menu, avec suivi à l'écran puis mise à jour de la page : **Tout rafraîchir**
-et **Simuler** (1 à 4 de mes joueurs contre 1 à 4 joueurs d'un manager).
+et **Simuler** (1 à 4 de mes joueurs contre 1 à 4 joueurs d'un manager) : résultat de l'offre d'abord, puis 5 contre-propales au plus.
 Simuler remplit le bloc « Moves (manual) » de `board` (managers en B257 et U257, joueurs en B271:B274 et U271:U274),
 que `settings` lit par formule (`Moves | Team 1` / `Team 2`) ; `settings` n'est jamais modifié. Un joueur absent de
 l'effectif affiché dans `board`, ou une formule de `settings` remplacée par une valeur, arrête la demande avec un message
