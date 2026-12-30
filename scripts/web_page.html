@@ -44,10 +44,10 @@ h2+p{margin-bottom:18px}.sp{margin-top:40px}button:disabled{opacity:.55;cursor:d
 <section id="v-equipe" hidden><h2>Mon équipe jusqu'à la fin de saison</h2><p>lt / st : matchs alignés prévus au long terme et à court terme. Stats par match, pondérées par ces matchs, comme dans board.</p><div class="scroll"><table id="ros"></table></div></section>
 <section id="v-classement" hidden><h2>Classement projeté</h2><p>Les points à date viennent des standings Yahoo.</p><div class="scroll"><table id="std"></table></div><h2 class="sp">Où gagner des points</h2><p>Points roto projetés dans chaque catégorie, ce qu'il faut pour en gagner un et la marge avant d'en perdre un.</p><div id="cats"></div></section>
 <section id="v-mouvements" hidden><h2>Mouvements proposés</h2><p id="mv-help"></p><div class="row"><label for="mg">Manager</label><select id="mg"></select></div><div id="mvs"></div></section>
-<section id="v-simuler" hidden><h2>Simuler un échange</h2><p>Coche 1 à 4 joueurs de chaque côté. Le calcul prend environ une minute. Le manager et les joueurs sont reportés dans board, bloc Moves (manual).</p>
+<section id="v-simuler" hidden><h2>Simuler un échange</h2><p>Coche 1 à 4 joueurs de chaque côté. Le résultat de l'offre s'affiche en premier, puis jusqu'à 5 contre-propales. Le calcul prend une à deux minutes. Le manager et les joueurs sont reportés dans board, bloc Moves (manual).</p>
 <div class="two"><fieldset><legend>Je cède</legend><div class="pick" id="give"></div></fieldset><fieldset><legend>Je reçois</legend><div class="row"><label for="who">De</label><select id="who"></select></div><div class="pick" id="get"></div></fieldset></div>
 <div class="row" style="margin-top:20px"><button id="sim">Simuler</button><span id="sim-why"></span></div>
-<h2 class="sp" id="sim-res" style="scroll-margin-top:90px">Dernière simulation</h2><p id="sim-help"></p><div id="sim-teams"></div><div id="sims"></div></section>
+<h2 class="sp" id="sim-res" style="scroll-margin-top:90px">Dernière simulation</h2><p id="sim-help"></p><div id="sim-teams"></div><div id="sims"></div><div id="ctr" hidden><h2 class="sp">Contre-propales</h2><p>Variantes de cette offre où tu gagnes plus. S'il en manque pour arriver à 5, les dernières font perdre des points à l'autre manager. Ouvre une ligne pour le détail.</p><div id="ctrs"></div></div></section>
 <section id="v-libres" hidden><h2>Meilleurs joueurs libres</h2><p>Projections par match, même ordre que board. Statut waivers non vérifié.</p><div class="row"><button class="s" id="lt">Reste de la saison</button><button class="s" id="st">Court terme</button></div><div class="scroll"><table id="fa"></table></div></section>
 </main>
 <script>{
@@ -113,6 +113,8 @@ $('who').onchange=()=>{theirs();check()};
 $('sim-help').textContent=X.moves.length?`Calculée le ${day(X.date)}. ${X.search}.`:'Aucune simulation pour le moment.';
 $('sim-teams').innerHTML=X.teams.map(t=>`<p><b>${e(t[0])}</b> : ${e(t[1])}</p>`).join('');
 $('sims').innerHTML=X.moves.map(m=>move(m,true)).join('');
+$('ctr').hidden=!X.counters.length&&!X.counter_message;
+$('ctrs').innerHTML=X.counters.map(m=>move(m,false)).join('')||none(X.counter_message);
 check();
 };
 

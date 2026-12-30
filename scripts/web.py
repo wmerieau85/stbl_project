@@ -183,7 +183,7 @@ def add_stats(data, stats):
     """Complète l'effectif et les mouvements avec les 9 catégories pondérées."""
     for r in data["season"]["roster"]:
         r["stats"] = weighted(stats, [(r["name"], r["lt"], r["st"])])
-    for m in data["search"]["moves"] + data["sim"]["moves"]:
+    for m in data["search"]["moves"] + data["sim"]["moves"] + data["sim"].get("counters", []):
         got = [(name, int(lt), int(st)) for name, st, lt in GAMES.findall(_text(m["games"]))]
         m["got"] = [{"name": g[0], "lt": g[1], "st": g[2], "stats": weighted(stats, [g])} for g in got]
         if len(got) > 1:
@@ -207,7 +207,7 @@ def _moves(rows):
     out = {"date": _text(_get(rows[0], 0)).rsplit(" ", 1)[-1] if rows else "",
            "search": _text(_get(rows[label], 1)) if label is not None else "", "moves": [], "message": ""}
     for r in _table(rows, head) if head is not None else []:
-        if _num(r["#"]) is None:                # « aucun échange... »
+        if not _text(r["#"]):                   # « aucun échange... »
             out["message"] = _text(r["Je cède"])
             continue
         out["moves"].append({
@@ -227,11 +227,14 @@ def moves(rows):
 
 
 def simulation(rows):
-    """Dernière simulation d'échange (moves_reco, à partir de SIM_ROW), avec l'avant / après de chaque équipe."""
-    from scripts.season.moves import SIM_ROW
+    """Dernière simulation d'échange (moves_reco, à partir de SIM_ROW), avec l'avant / après de chaque équipe et les
+    contre-propales."""
+    from scripts.season.moves import COUNTER_TITLE, SIM_ROW
 
     rows = rows[SIM_ROW - 1:]
-    return {**_moves(rows), "teams": [[_text(r[0]).split(" : ", 1)[-1], _text(_get(r, 1))] for r in rows
+    start = _find(rows, COUNTER_TITLE)
+    counters = _moves(rows[start:]) if start is not None else {"moves": [], "message": ""}
+    return {**_moves(rows), "counters": counters["moves"], "counter_message": counters["message"], "teams": [[_text(r[0]).split(" : ", 1)[-1], _text(_get(r, 1))] for r in rows
                                       if _text(_get(r, 0)).startswith("Team ")]}
 
 

@@ -105,8 +105,15 @@ def test_simulation_shows_both_teams_and_is_empty_without_one(league):
     assert [t[0] for t in data["teams"]] == ["Moi", "Rival"] and "->" in data["teams"][0][1]
     assert [(m["give"], m["get"], m["manager"]) for m in data["moves"]] == [("B", "C", "Rival")]
     assert data["search"].startswith("Moi cède B") and web.moves(rows)["moves"] == []
+    out["counters"] = [out["move"]]
+    out["move"].tier = "changed"
+    data = web.simulation(rows + moves.simulation_rows(out))
+    assert len(data["moves"]) == 1 and [(m["give"], m["status"]) for m in data["counters"]] == [("B", "offre modifiée")]
+    out["counters"] = []
+    data = web.simulation(rows + moves.simulation_rows(out))
+    assert data["counters"] == [] and data["counter_message"].startswith("aucune contre-propale")
     empty = web.simulation(rows)
-    assert empty["moves"] == [] and empty["teams"] == []
+    assert empty["moves"] == [] and empty["teams"] == [] and empty["counters"] == [] and empty["counter_message"] == ""
 
 
 def test_moves_message_when_nothing_found():

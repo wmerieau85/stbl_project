@@ -46,7 +46,8 @@ dans la même pull request que le comportement.
 - **Des formules du classeur lisent des positions fixes**, notamment dans `board`. Un déplacement les casse sans
   erreur visible : ajouter les nouvelles colonnes en fin de tableau et garder les repères suivants.
   - `moves_reco` : recherches lignes 1 à 39 (en-tête ligne 9, `HEADER_ROW`, colonnes `FIXED_COLUMNS`),
-    simulation à partir de la ligne 40 (`SIM_ROW`).
+    simulation à partir de la ligne 40 (`SIM_ROW`), contre-propales dessous, numérotées C1 à C5 : `board` cherche
+    les numéros 1, 2, 3... dans toute la colonne A.
   - `season_reco` : « Ce soir » en ligne 6, hauteur fixe de 22 lignes (`BLOCK_ROWS`).
   - `bdd` : colonnes A et B (équipes) conservées, formules à droite des projections non touchées.
   - `board` : bloc « Moves (manual) », managers B257 / U257, effectifs B258:B270 / U258:U270, joueurs B271:B274 /
@@ -87,6 +88,9 @@ dans la même pull request que le comportement.
   Streamlit (veille après 12 h, publique par défaut avec un dépôt public) et Cloudflare (compte et boutons à part).
 - **Page web : 9 catégories partout**, ordre FG%, 3P, FT%, REB, AST, STL, BLK, TO, PTS, pondérées par les matchs
   lt / st pour mon équipe et les joueurs reçus. La simulation part de `board`, pas de `settings`.
+- **Contre-propales sous « Simuler »** : l'offre reçue d'abord, puis 5 variantes au total, mêlant l'offre complétée de
+  1 ou 2 joueurs de chaque côté et l'offre avec un joueur remplacé. L'autre manager ne doit pas perdre de points, sauf
+  pour compléter la liste jusqu'à 5 (signalé). Le crible sous-estime mon gain : il classe, il n'écarte pas.
 
 ## En discussion, rien de décidé
 
